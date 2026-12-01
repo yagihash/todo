@@ -320,3 +320,23 @@ func TestSetDone(t *testing.T) {
 		})
 	}
 }
+
+func TestClone(t *testing.T) {
+	l := &List{}
+	for _, s := range []string{"a", "b"} {
+		if _, err := l.Add(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := l.Clone()
+	if _, err := l.Remove(2); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Tasks(); len(got) != 2 || got[1].Text != "b" {
+		t.Fatalf("clone = %+v", got)
+	}
+	got, err := c.Add("c")
+	if err != nil || got.ID != 3 {
+		t.Fatalf("Add on clone = %+v, %v", got, err)
+	}
+}

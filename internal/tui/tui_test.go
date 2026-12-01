@@ -527,3 +527,145 @@ func TestEditView(t *testing.T) {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 }
+
+func texts(m Model) []string {
+	var out []string
+	for _, k := range m.list.Tasks() {
+		out = append(out, k.Text)
+	}
+	return out
+}
+
+func TestRemoveConfirm(t *testing.T) {
+	m, path := newModel(t, "a", "b", "c")
+	m, _ = press(t, m, down, ch('d'))
+	if !m.removing || m.message != `remove 2 "b"? y to confirm` {
+		t.Fatalf("removing = %v, message = %q", m.removing, m.message)
+	}
+	m, _ = press(t, m, ch('y'))
+	if m.removing || m.message != "" {
+		t.Fatalf("removing = %v, message = %q", m.removing, m.message)
+	}
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"a", "c"}) {
+		t.Fatalf("saved = %q", got)
+	}
+}
+
+func TestRemoveCancel(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{ch('n'), ch('j'), ch('d'), enter, space, ch('Y')} {
+		m, path := newModel(t, "a", "b")
+		m, _ = press(t, m, ch('d'), key)
+		if m.removing || m.cursor != 0 || !slices.Equal(texts(m), []string{"a", "b"}) {
+			t.Fatalf("key %v: removing = %v, cursor = %d, tasks = %q", key, m.removing, m.cursor, texts(m))
+		}
+		if _, err := os.Stat(path); err == nil {
+			t.Fatal("file was written")
+		}
+	}
+}
+
+func TestRemoveCursor(t *testing.T) {
+	tests := []struct {
+		name   string
+		moves  []tea.KeyPressMsg
+		want   []string
+		cursor int
+	}{
+		{"first", nil, []string{"b", "c"}, 0},
+		{"middle", []tea.KeyPressMsg{down}, []string{"a", "c"}, 1},
+		{"last", []tea.KeyPressMsg{down, down}, []string{"a", "b"}, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := newModel(t, "a", "b", "c")
+			m, _ = press(t, m, tc.moves...)
+			m, _ = press(t, m, ch('d'), ch('y'))
+			if got := texts(m); !slices.Equal(got, tc.want) || m.cursor != tc.cursor {
+				t.Fatalf("tasks = %q, cursor = %d", got, m.cursor)
+			}
+		})
+	}
+}
+
+func TestRemoveLastTaskLeavesEmptyList(t *testing.T) {
+	m, _ := newModel(t, "a")
+	m, _ = press(t, m, ch('d'), ch('y'))
+	want := "No tasks.\n\n" + help + "\n"
+	if got := m.View().Content; got != want || m.cursor != 0 {
+		t.Fatalf("View = %q, cursor = %d", got, m.cursor)
+	}
+}
+
+func TestRemoveOnEmptyList(t *testing.T) {
+	m, path := newModel(t)
+	m, cmd := press(t, m, ch('d'))
+	if cmd != nil || m.removing || m.message != "" {
+		t.Fatal("remove mode on an empty list")
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("file was written")
+	}
+}
+
+func TestRemoveKeepsIDUnused(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	m, _ = press(t, m, ch('j'), ch('d'), ch('y'), ch('a'))
+	m = typeText(t, m, "c")
+	_, _ = press(t, m, enter)
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Tasks(); len(got) != 2 || got[1].Text != "c" || got[1].ID != 3 {
+		t.Fatalf("tasks = %+v", got)
+	}
+}
+
+func TestRemoveSaveFailure(t *testing.T) {
+	m, _ := newModel(t, "a", "b")
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.path = filepath.Join(file, "todo.json")
+	m, _ = press(t, m, down, ch('d'), ch('y'))
+	if !m.removing || m.message == "" {
+		t.Fatalf("removing = %v, message = %q", m.removing, m.message)
+	}
+	if got := texts(m); !slices.Equal(got, []string{"a", "b"}) || m.cursor != 1 {
+		t.Fatalf("tasks = %q, cursor = %d", got, m.cursor)
+	}
+	if got := m.View().Content; !strings.HasSuffix(got, removeHelp+"\n") {
+		t.Fatalf("View = %q", got)
+	}
+}
+
+func TestRemoveSaveFailureReloadsFile(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	m, _ = press(t, m, ch('j'), ch('d'), ch('y')) // file has "a" only now
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Load of a directory fails, Save fails: the screen keeps the old list.
+	m, _ = press(t, m, ch('d'), ch('y'))
+	if m.message == "" || !slices.Equal(texts(m), []string{"a"}) {
+		t.Fatalf("message = %q, tasks = %q", m.message, texts(m))
+	}
+}
+
+func TestRemoveView(t *testing.T) {
+	m, _ := newModel(t, "buy milk", "買い物")
+	m, _ = press(t, m, down, ch('d'))
+	want := "  1  [ ] buy milk\n> 2  [ ] 買い物\nremove 2 \"買い物\"? y to confirm\n" + removeHelp + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+	m, _ = press(t, m, ch('y'))
+	want = "> 1  [ ] buy milk\n\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+}

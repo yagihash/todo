@@ -18,7 +18,7 @@ Or run it directly: `go run ./cmd/todo list`.
 - `todo done ID` marks a task as done and prints it.
 - `todo remove ID` removes a task and prints it.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
-- `todo tui` opens a terminal UI to browse the tasks and mark them done.
+- `todo tui` opens a terminal UI to browse, add, edit and remove tasks.
 
 ```console
 $ todo add "buy milk"
@@ -47,7 +47,14 @@ Errors go to standard error with exit code 1. `todo` with no arguments prints th
 
 - `j` or down, `k` or up: move the cursor.
 - space or enter: toggle the done state of the task under the cursor.
+- `a`: add a task. Type the text, then enter to add it or esc to cancel.
+- `e`: edit the task under the cursor. The text is put in the input line; change it, then enter to save or esc to cancel.
+- `d`: remove the task under the cursor. The screen asks `remove 3 "text"? y to confirm`; `y` removes it, any other key cancels.
 - `q` or ctrl+c: quit.
+
+In the input line of `a` and `e`, backspace deletes the last character, enter
+confirms and esc cancels. An empty text is refused. Control characters are not
+accepted or shown.
 
 Every change is saved at once, so quitting needs no extra step. `todo tui`
 takes no arguments and exits with 0 when you quit.
