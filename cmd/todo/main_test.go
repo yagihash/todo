@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yagihash/todo/internal/todo"
 )
 
 func runCmd(t *testing.T, path string, args ...string) (int, string, string) {
@@ -187,5 +189,52 @@ func TestIDNotReusedAcrossRuns(t *testing.T) {
 	}
 	if code, out, _ := runCmd(t, path, "add", "c"); code != 0 || out != "3  [ ] c\n" {
 		t.Fatalf("add: code=%d out=%q", code, out)
+	}
+}
+
+func stubTUI(t *testing.T, f func(*todo.List, string) error) {
+	t.Helper()
+	old := runTUI
+	runTUI = f
+	t.Cleanup(func() { runTUI = old })
+}
+
+func TestTUI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "buy milk")
+
+	var gotPath string
+	var gotLen int
+	stubTUI(t, func(l *todo.List, p string) error {
+		gotPath, gotLen = p, len(l.Tasks())
+		return nil
+	})
+	if code, out, errs := runCmd(t, path, "tui"); code != 0 || out != "" || errs != "" {
+		t.Fatalf("tui: code=%d out=%q err=%q", code, out, errs)
+	}
+	if gotPath != path || gotLen != 1 {
+		t.Fatalf("tui got path=%q tasks=%d", gotPath, gotLen)
+	}
+}
+
+func TestTUIErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	called := false
+	stubTUI(t, func(*todo.List, string) error { called = true; return nil })
+
+	if code, _, errs := runCmd(t, path, "tui", "x"); code != 1 || !strings.HasPrefix(errs, "todo: ") || called {
+		t.Fatalf("extra arg: code=%d err=%q called=%v", code, errs, called)
+	}
+
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	os.WriteFile(bad, []byte("not json"), 0o644)
+	if code, _, errs := runCmd(t, bad, "tui"); code != 1 || !strings.HasPrefix(errs, "todo: ") || called {
+		t.Fatalf("bad file: code=%d err=%q called=%v", code, errs, called)
+	}
+
+	stubTUI(t, func(*todo.List, string) error { return os.ErrClosed })
+	code, _, errs := runCmd(t, path, "tui")
+	if code != 1 || !strings.HasPrefix(errs, "todo: ") || strings.Count(errs, "\n") != 1 {
+		t.Fatalf("run error: code=%d err=%q", code, errs)
 	}
 }

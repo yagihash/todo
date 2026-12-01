@@ -1,6 +1,6 @@
 # todo
 
-A simple todo app for the command line, written in Go with the standard library only.
+A simple todo app for the command line, written in Go. The terminal UI uses [Bubble Tea](https://github.com/charmbracelet/bubbletea); the rest uses the standard library only.
 
 ## Build and run
 
@@ -18,6 +18,7 @@ Or run it directly: `go run ./cmd/todo list`.
 - `todo done ID` marks a task as done and prints it.
 - `todo remove ID` removes a task and prints it.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
+- `todo tui` opens a terminal UI to browse the tasks and mark them done.
 
 ```console
 $ todo add "buy milk"
@@ -39,6 +40,17 @@ $ todo list
 ```
 
 Errors go to standard error with exit code 1. `todo` with no arguments prints the usage and exits with 2.
+
+## Terminal UI
+
+`todo tui` shows the list and lets you move through it. Keys:
+
+- `j` or down, `k` or up: move the cursor.
+- space or enter: toggle the done state of the task under the cursor.
+- `q` or ctrl+c: quit.
+
+Every change is saved at once, so quitting needs no extra step. `todo tui`
+takes no arguments and exits with 0 when you quit.
 
 ## Where the list is kept
 
