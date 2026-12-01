@@ -376,8 +376,12 @@ func TestListAlignsIDs(t *testing.T) {
 		t.Errorf("list = %q want %q", out, want)
 	}
 	// Width follows the IDs that are printed.
-	if _, out, _ = runCmd(t, path, "list", "--open"); !strings.HasPrefix(out, "1  [ ] t\n") {
-		t.Errorf("list --open = %q", out)
+	wantOpen := ""
+	for i := 1; i <= 9; i++ {
+		wantOpen += fmt.Sprintf("%d  [ ] t\n", i)
+	}
+	if _, out, _ = runCmd(t, path, "list", "--open"); out != wantOpen {
+		t.Errorf("list --open = %q want %q", out, wantOpen)
 	}
 	if _, out, _ = runCmd(t, path, "list", "--done"); out != "10  [x] t\n" {
 		t.Errorf("list --done = %q", out)
