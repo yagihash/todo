@@ -16,20 +16,6 @@ import (
 	"github.com/yagihash/todo/internal/tui"
 )
 
-const usage = `usage: todo <command> [arguments]
-
-commands:
-  add TEXT...      add a task
-  list [--open|--done] [--no-summary]
-                   list all tasks, only the open ones or only the done ones;
-                   --no-summary leaves out the summary line
-  done ID          mark a task as done
-  remove ID        remove a task
-  edit ID TEXT...  change the text of a task
-  move ID POS      move a task to line POS of the list (counted from 1)
-  tui              browse and tick off tasks in the terminal
-`
-
 // runTUI runs the terminal UI for the list until the user quits. Tests replace
 // it so that no terminal is needed.
 var runTUI = func(l *todo.List, path string) error {
@@ -73,6 +59,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return move(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
+	case "completion":
+		return completion(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "todo: unknown command %q\n", args[0])
 		return 1
@@ -281,5 +269,18 @@ func tuiCmd(args []string, stderr io.Writer, path string) int {
 	if err := runTUI(l, path); err != nil {
 		return fail(stderr, err)
 	}
+	return 0
+}
+
+func completion(args []string, stdout, stderr io.Writer) int {
+	names := strings.Join(shells, ", ")
+	if len(args) != 1 {
+		return fail(stderr, fmt.Errorf("completion: expected one shell (%s)", names))
+	}
+	script, ok := completionScript(args[0])
+	if !ok {
+		return fail(stderr, fmt.Errorf("completion: unknown shell %q (expected one of %s)", args[0], names))
+	}
+	fmt.Fprint(stdout, script)
 	return 0
 }
