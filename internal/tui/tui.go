@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	help       = "j/k or up/down: move  space/enter: toggle  a: add  e: edit  d: remove  q: quit"
+	help       = "j/k or up/down: move  K/J: move task  space/enter: toggle  a: add  e: edit  d: remove  q: quit"
 	addHelp    = "enter: add  esc: cancel"
 	editHelp   = "enter: save  esc: cancel"
 	removeHelp = "y: remove  any other key: cancel"
@@ -89,6 +89,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "k", "up":
 		if m.cursor > 0 {
 			m.cursor--
+		}
+	case "K", "shift+k":
+		if m.cursor > 0 {
+			m.moveTask(-1)
+		}
+	case "J", "shift+j":
+		if m.cursor < n-1 {
+			m.moveTask(1)
 		}
 	case "space", "enter":
 		if n > 0 {
@@ -289,6 +297,26 @@ func saveFailedMessage(err, lerr error) string {
 		return fmt.Sprintf("could not save: %v; could not reload the file either (%v); keeping the list on the screen", err, lerr)
 	}
 	return fmt.Sprintf("could not save: %v; showing the list as it is in the file", err)
+}
+
+// moveTask moves the task under the cursor by delta places (-1 up, 1 down)
+// and saves. The place is taken from the list in the file, so that changes of
+// other processes are kept; the cursor goes with the task.
+func (m *Model) moveTask(delta int) {
+	id := m.list.Tasks()[m.cursor].ID
+	err := m.apply(id, func(l *todo.List) error {
+		for i, t := range l.Tasks() {
+			if t.ID == id {
+				place := min(max(i+1+delta, 1), len(l.Tasks()))
+				_, err := l.Move(id, place)
+				return err
+			}
+		}
+		return fmt.Errorf("task %d: %w", id, todo.ErrNotFound)
+	})
+	if err != nil {
+		m.message = failMessage(id, err)
+	}
 }
 
 // View implements tea.Model.

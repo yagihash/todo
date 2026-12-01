@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yagihash/todo/internal/todo"
 )
@@ -178,6 +179,7 @@ func TestSaveErrors(t *testing.T) {
 		}
 	}
 	setup := func(t *testing.T) string {
+		t.Helper()
 		dir := t.TempDir()
 		path := filepath.Join(dir, "todos.json")
 		if code, _, _ := runCmd(t, path, "add", "x"); code != 0 {
@@ -428,5 +430,81 @@ func TestStartRunsCommand(t *testing.T) {
 	code := start([]string{"add", "x"}, &out, &errb, func() (string, error) { return path, nil })
 	if code != 0 || out.String() != "1  [ ] x\n" {
 		t.Fatalf("code=%d out=%q err=%q", code, out.String(), errb.String())
+	}
+}
+
+func TestMove(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for _, s := range []string{"a", "b", "c", "d"} {
+		runCmd(t, path, "add", s)
+	}
+	order := func() string {
+		_, out, _ := runCmd(t, path, "list", "--no-summary")
+		var texts []string
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			f := strings.Fields(line)
+			texts = append(texts, f[len(f)-1])
+		}
+		return strings.Join(texts, "")
+	}
+	steps := []struct{ id, pos, out, order string }{
+		{"1", "3", "1  [ ] a\n", "bcad"}, // down
+		{"4", "2", "4  [ ] d\n", "bdca"}, // up
+		{"3", "1", "3  [ ] c\n", "cbda"}, // to the first line
+		{"3", "4", "3  [ ] c\n", "bdac"}, // to the last line
+	}
+	for _, s := range steps {
+		code, out, errs := runCmd(t, path, "move", s.id, s.pos)
+		if code != 0 || out != s.out || errs != "" {
+			t.Fatalf("move %s %s: code=%d out=%q err=%q", s.id, s.pos, code, out, errs)
+		}
+		if got := order(); got != s.order {
+			t.Fatalf("after move %s %s: order %q, want %q", s.id, s.pos, got, s.order)
+		}
+	}
+}
+
+func TestMoveSamePlace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "a")
+	runCmd(t, path, "add", "b")
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	code, out, errs := runCmd(t, path, "move", "2", "2")
+	if code != 0 || out != "2  [ ] b\n" || errs != "" {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+	after, _ := os.ReadFile(path)
+	fi, _ := os.Stat(path)
+	if !bytes.Equal(before, after) || !fi.ModTime().Equal(old) {
+		t.Errorf("the file was rewritten (mtime %v)", fi.ModTime())
+	}
+}
+
+func TestMoveErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "a")
+	runCmd(t, path, "add", "b")
+	tests := []struct {
+		args []string
+		msg  string
+	}{
+		{[]string{"move"}, "todo: move: expected an ID and a position\n"},
+		{[]string{"move", "1"}, "todo: move: expected an ID and a position\n"},
+		{[]string{"move", "1", "2", "3"}, "todo: move: expected an ID and a position\n"},
+		{[]string{"move", "x", "1"}, "todo: move: invalid ID \"x\"\n"},
+		{[]string{"move", "1", "x"}, "todo: move: invalid position \"x\"\n"},
+		{[]string{"move", "9", "1"}, "todo: task 9: not found\n"},
+		{[]string{"move", "1", "0"}, "todo: place 0: out of range, the list has 2 tasks\n"},
+		{[]string{"move", "1", "3"}, "todo: place 3: out of range, the list has 2 tasks\n"},
+	}
+	for _, tt := range tests {
+		code, out, errs := runCmd(t, path, tt.args...)
+		if code != 1 || out != "" || errs != tt.msg {
+			t.Errorf("%v: code=%d out=%q err=%q", tt.args, code, out, errs)
+		}
 	}
 }

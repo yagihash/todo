@@ -1,0 +1,223 @@
+package main
+
+import (
+	"strings"
+)
+
+// command describes one command of todo. The usage text and the completion
+// scripts are both built from commands, so that they cannot differ.
+type command struct {
+	name     string
+	synopsis string   // the command as shown in the usage, with its arguments
+	desc     []string // the description, one entry per line
+	flags    []string // the flags the command accepts
+	args     []string // the words that complete the first argument, if fixed
+	ids      bool     // the first argument is a task ID, completed from the list
+	hidden   bool     // a helper for the scripts: not in the usage or the completions
+}
+
+// idsCommand is the hidden command that the scripts call to list the tasks.
+const idsCommand = "__ids"
+
+var shells = []string{"bash", "zsh", "fish"}
+
+var commands = []command{
+	{name: "add", synopsis: "add TEXT...", desc: []string{"add a task"}},
+	{
+		name:     "list",
+		synopsis: "list [--open|--done] [--no-summary]",
+		desc: []string{
+			"list all tasks, only the open ones or only the done ones;",
+			"--no-summary leaves out the summary line",
+		},
+		flags: []string{"--open", "--done", "--no-summary"},
+	},
+	{name: "done", ids: true, synopsis: "done ID", desc: []string{"mark a task as done"}},
+	{name: "remove", ids: true, synopsis: "remove ID", desc: []string{"remove a task"}},
+	{name: "edit", ids: true, synopsis: "edit ID TEXT...", desc: []string{"change the text of a task"}},
+	{name: "move", ids: true, synopsis: "move ID POS", desc: []string{"move a task to line POS of the list (counted from 1)"}},
+	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
+	{name: "completion", synopsis: "completion SHELL", desc: []string{"print the completion script of bash, zsh or fish"}, args: shells},
+	{
+		name:     "__ids",
+		synopsis: "__ids",
+		desc: []string{
+			"helper for the completion scripts, not meant for people:",
+			"print the ID and the text of each task, separated by a tab",
+		},
+		hidden: true,
+	},
+}
+
+// synopsisWidth is the width of the column of synopses in the usage text.
+const synopsisWidth = 15
+
+// usageText builds the usage text from commands.
+func usageText() string {
+	var b strings.Builder
+	b.WriteString("usage: todo <command> [arguments]\n\ncommands:\n")
+	indent := strings.Repeat(" ", 2+synopsisWidth+2)
+	for _, c := range commands {
+		if c.hidden {
+			continue
+		}
+		b.WriteString("  " + c.synopsis)
+		for i, d := range c.desc {
+			switch {
+			case i == 0 && len(c.synopsis) <= synopsisWidth:
+				b.WriteString(strings.Repeat(" ", synopsisWidth-len(c.synopsis)+2))
+			case i == 0:
+				b.WriteString("\n" + indent)
+			default:
+				b.WriteString(indent)
+			}
+			b.WriteString(d + "\n")
+		}
+	}
+	return b.String()
+}
+
+var usage = usageText()
+
+func commandNames() []string {
+	var names []string
+	for _, c := range commands {
+		if c.hidden {
+			continue
+		}
+		names = append(names, c.name)
+	}
+	return names
+}
+
+// completionScript returns the completion script of shell, or false if the
+// shell is unknown.
+func completionScript(shell string) (string, bool) {
+	switch shell {
+	case "bash":
+		return bashScript(), true
+	case "zsh":
+		return zshScript(), true
+	case "fish":
+		return fishScript(), true
+	}
+	return "", false
+}
+
+func words(w []string) string { return strings.Join(w, " ") }
+
+// arms writes one case arm per command that has flags or fixed arguments.
+// body returns the text of the arm of c.
+func arms(b *strings.Builder, body func(c command) string) {
+	for _, c := range commands {
+		if len(c.flags) == 0 && len(c.args) == 0 && !c.ids {
+			continue
+		}
+		b.WriteString("    " + c.name + ")\n" + body(c) + "      ;;\n")
+	}
+}
+
+func bashScript() string {
+	var b strings.Builder
+	b.WriteString(`# bash completion for todo
+_todo() {
+  local cur="${COMP_WORDS[COMP_CWORD]}"
+  COMPREPLY=()
+  if [ "$COMP_CWORD" -eq 1 ]; then
+    COMPREPLY=($(compgen -W "` + words(commandNames()) + `" -- "$cur"))
+    return 0
+  fi
+  case "${COMP_WORDS[1]}" in
+`)
+	arms(&b, func(c command) string {
+		var s string
+		if len(c.flags) > 0 {
+			s += `      COMPREPLY=($(compgen -W "` + words(c.flags) + `" -- "$cur"))` + "\n"
+		}
+		if len(c.args) > 0 {
+			s += `      if [ "$COMP_CWORD" -eq 2 ]; then
+        COMPREPLY=($(compgen -W "` + words(c.args) + `" -- "$cur"))
+      fi
+`
+		}
+		if c.ids {
+			s += `      if [ "$COMP_CWORD" -eq 2 ]; then
+        COMPREPLY=($(compgen -W "$("${COMP_WORDS[0]}" ` + idsCommand + ` 2>/dev/null | cut -f1)" -- "$cur"))
+      fi
+`
+		}
+		return s
+	})
+	b.WriteString(`  esac
+  return 0
+}
+complete -F _todo todo
+`)
+	return b.String()
+}
+
+func zshScript() string {
+	var b strings.Builder
+	b.WriteString(`#compdef todo
+# zsh completion for todo
+_todo_ids() {
+  local -a ids
+  local line text
+  for line in ${(f)"$("${words[1]}" ` + idsCommand + ` 2>/dev/null)"}; do
+    text=${line#*$'\t'}
+    text=${text//\\/\\\\}
+    ids+=("${line%%$'\t'*}:${text//:/\\:}")
+  done
+  _describe -t ids 'task' ids
+}
+_todo() {
+  if (( CURRENT == 2 )); then
+    compadd -- ` + words(commandNames()) + `
+    return
+  fi
+  case "${words[2]}" in
+`)
+	arms(&b, func(c command) string {
+		var s string
+		if len(c.flags) > 0 {
+			s += "      compadd -- " + words(c.flags) + "\n"
+		}
+		if len(c.args) > 0 {
+			s += "      if (( CURRENT == 3 )); then\n        compadd -- " + words(c.args) + "\n      fi\n"
+		}
+		if c.ids {
+			s += "      if (( CURRENT == 3 )); then\n        _todo_ids\n      fi\n"
+		}
+		return s
+	})
+	b.WriteString(`  esac
+}
+if [ "$funcstack[1]" = "_todo" ]; then
+  _todo "$@"
+else
+  compdef _todo todo
+fi
+`)
+	return b.String()
+}
+
+func fishScript() string {
+	var b strings.Builder
+	b.WriteString("# fish completion for todo\ncomplete -c todo -f\n")
+	b.WriteString("function __todo_ids\n    command (commandline -opc)[1] " + idsCommand + " 2>/dev/null\nend\n")
+	b.WriteString("complete -c todo -n __fish_use_subcommand -a '" + words(commandNames()) + "'\n")
+	for _, c := range commands {
+		cond := "__fish_seen_subcommand_from " + c.name
+		for _, f := range c.flags {
+			b.WriteString("complete -c todo -n '" + cond + "' -l " + strings.TrimPrefix(f, "--") + "\n")
+		}
+		if len(c.args) > 0 {
+			b.WriteString("complete -c todo -n '" + cond + "; and not __fish_seen_subcommand_from " +
+				words(c.args) + "' -a '" + words(c.args) + "'\n")
+		}
+		if c.ids {
+			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 2' -a '(__todo_ids)'\n")
+		}
+	}
+	return b.String()
+}

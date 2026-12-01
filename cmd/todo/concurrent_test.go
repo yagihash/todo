@@ -171,3 +171,51 @@ func TestLockedError(t *testing.T) {
 		t.Error("the file was changed")
 	}
 }
+
+func TestConcurrentMoveAndAdd(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for i := 0; i < 5; i++ {
+		if out, err := asTodo(t, path, "add", "seed").CombinedOutput(); err != nil {
+			t.Fatal(string(out))
+		}
+	}
+	const n = 20
+	var wg sync.WaitGroup
+	errs := make(chan string, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cmd := asTodo(t, path, "add", "task")
+			if i%2 == 0 {
+				cmd = asTodo(t, path, "move", "1", "3")
+			}
+			if out, err := cmd.CombinedOutput(); err != nil {
+				errs <- string(out)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Error(e)
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int]bool{}
+	for _, task := range l.Tasks() {
+		if seen[task.ID] {
+			t.Errorf("duplicate ID %d", task.ID)
+		}
+		seen[task.ID] = true
+	}
+	if len(seen) != 5+n/2 {
+		t.Fatalf("got %d tasks, want %d", len(seen), 5+n/2)
+	}
+	out, err := asTodo(t, path, "list", "--no-summary").Output()
+	if err != nil || strings.Count(string(out), "\n") != 5+n/2 {
+		t.Errorf("list: %v %q", err, out)
+	}
+}

@@ -54,54 +54,99 @@ type fileData struct {
 // or whose next_id is not valid is an error (wrapping ErrInvalidFile) that
 // names the file; it is never repaired. Gaps in the IDs are fine.
 func Load(path string) (*List, error) {
-	data, err := os.ReadFile(path)
+	target, err := resolveLink(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	return load(path, target)
+}
+
+// load is Load for a path that is already resolved: it reads target, and
+// names path (the one the user gave) in the errors.
+func load(path, target string) (*List, error) {
+	data, err := os.ReadFile(target)
 	if errors.Is(err, fs.ErrNotExist) {
 		return &List{}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	var fd fileData
+	fd, current, err := parseFile(path, data)
+	if err != nil {
+		return nil, err
+	}
+	maxID, err := checkTasks(path, fd.Tasks)
+	if err != nil {
+		return nil, err
+	}
+	counter := maxID
+	if current {
+		if counter, err = counterFor(path, fd.NextID, maxID); err != nil {
+			return nil, err
+		}
+	}
+	return &List{tasks: fd.Tasks, nextID: counter}, nil
+}
+
+// parseFile reads the bytes of a file into its data. current tells that the
+// file is in the current format (an object); otherwise it is the old one (an
+// array of tasks) and NextID is 0. Anything else is an error: not JSON is a
+// parse error, other JSON wraps ErrInvalidFile.
+func parseFile(path string, data []byte) (fd fileData, current bool, err error) {
 	trimmed := bytes.TrimLeft(data, " \t\r\n")
 	switch {
 	case len(trimmed) > 0 && trimmed[0] == '[':
 		if err := json.Unmarshal(data, &fd.Tasks); err != nil {
-			return nil, fmt.Errorf("parse %s: %w", path, err)
+			return fileData{}, false, fmt.Errorf("parse %s: %w", path, err)
 		}
+		return fd, false, nil
 	case len(trimmed) > 0 && trimmed[0] == '{':
 		if err := json.Unmarshal(data, &fd); err != nil {
-			return nil, fmt.Errorf("parse %s: %w", path, err)
+			return fileData{}, false, fmt.Errorf("parse %s: %w", path, err)
 		}
-	default:
-		if !json.Valid(data) {
-			var v any
-			return nil, fmt.Errorf("parse %s: %w", path, json.Unmarshal(data, &v))
-		}
-		return nil, fmt.Errorf("%s: the file is neither a list of tasks nor an object with next_id and tasks: %w", path, ErrInvalidFile)
+		return fd, true, nil
 	}
-	tasks := fd.Tasks
-	l := &List{tasks: tasks}
+	if !json.Valid(data) {
+		var v any
+		return fileData{}, false, fmt.Errorf("parse %s: %w", path, json.Unmarshal(data, &v))
+	}
+	return fileData{}, false, fmt.Errorf("%s: the file is neither a list of tasks nor an object with next_id and tasks: %w", path, ErrInvalidFile)
+}
+
+// checkTasks checks that the task IDs are positive and unique and returns the
+// largest one (0 for no tasks).
+func checkTasks(path string, tasks []Task) (int, error) {
+	maxID := 0
 	first := make(map[int]int, len(tasks)) // ID -> number of the first task with it
 	for i, t := range tasks {
+		if t.ID > MaxID {
+			return 0, fmt.Errorf("%s: task %d (ID %d): ID is larger than the limit %d: %w", path, i+1, t.ID, MaxID, ErrInvalidFile)
+		}
 		if t.ID <= 0 {
-			return nil, fmt.Errorf("%s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
+			return 0, fmt.Errorf("%s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
 		}
 		if prev, seen := first[t.ID]; seen {
-			return nil, fmt.Errorf("%s: task %d: duplicate ID %d (same as task %d): %w", path, i+1, t.ID, prev, ErrInvalidFile)
+			return 0, fmt.Errorf("%s: task %d: duplicate ID %d (same as task %d): %w", path, i+1, t.ID, prev, ErrInvalidFile)
 		}
 		first[t.ID] = i + 1
-		l.nextID = max(l.nextID, t.ID)
+		maxID = max(maxID, t.ID)
 	}
-	if trimmed[0] == '{' {
-		if fd.NextID <= 0 {
-			return nil, fmt.Errorf("%s: next_id %d must be a positive number: %w", path, fd.NextID, ErrInvalidFile)
-		}
-		if fd.NextID <= l.nextID {
-			return nil, fmt.Errorf("%s: next_id %d is not greater than the largest task ID %d: %w", path, fd.NextID, l.nextID, ErrInvalidFile)
-		}
-		l.nextID = fd.NextID - 1
+	return maxID, nil
+}
+
+// counterFor checks next_id against the largest task ID and returns the value
+// of the list's counter, the last ID given out.
+func counterFor(path string, nextID, maxID int) (int, error) {
+	if nextID <= 0 {
+		return 0, fmt.Errorf("%s: next_id %d must be a positive number: %w", path, nextID, ErrInvalidFile)
 	}
-	return l, nil
+	if nextID > MaxID+1 {
+		return 0, fmt.Errorf("%s: next_id %d is larger than the limit %d: %w", path, nextID, MaxID+1, ErrInvalidFile)
+	}
+	if nextID <= maxID {
+		return 0, fmt.Errorf("%s: next_id %d is not greater than the largest task ID %d: %w", path, nextID, maxID, ErrInvalidFile)
+	}
+	return nextID - 1, nil
 }
 
 // maxLinks is how many symbolic links resolveLink follows before it gives up.
@@ -135,11 +180,11 @@ func resolveLink(path string) (string, error) {
 
 // Save writes the list to path as JSON in the current format, an object with
 // next_id and tasks (the tasks in the order of the list), so the first save of
-// an old file upgrades it. It creates the directory (mode 0700)
-// when it is missing, and replaces the file (mode 0600) atomically: it writes
-// a temporary file in the same directory, renames it and syncs the directory
-// (not on Windows). When path is a symbolic link, Save writes to the file the
-// link points to and the link stays a link; a chain of links is followed to its
+// an old file upgrades it. It creates the directory (mode 0700) when it is
+// missing, and replaces the file (mode 0600) atomically: it writes a temporary
+// file in the same directory, renames it and syncs the directory (not on
+// Windows). When path is a symbolic link, Save writes to the file the link
+// points to and the link stays a link; a chain of links is followed to its
 // end, a link whose target is missing gets the target created (with its
 // directory), and a loop of links is an error. Errors name path and, when it
 // differs, the target (path (-> target)).
@@ -148,11 +193,17 @@ func resolveLink(path string) (string, error) {
 // synced, the rename succeeded and the new file is in place; only its
 // durability across a crash is not guaranteed.
 func (l *List) Save(path string) error {
-	name := path
 	target, err := resolveLink(path)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
+	return l.save(path, target)
+}
+
+// save is Save for a path that is already resolved: it writes target, and
+// names path (the one the user gave) in the errors.
+func (l *List) save(path, target string) error {
+	name := path
 	if target != path {
 		name = fmt.Sprintf("%s (-> %s)", path, target)
 	}

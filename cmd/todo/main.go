@@ -2,9 +2,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,19 +15,6 @@ import (
 	"github.com/yagihash/todo/internal/todo"
 	"github.com/yagihash/todo/internal/tui"
 )
-
-const usage = `usage: todo <command> [arguments]
-
-commands:
-  add TEXT...      add a task
-  list [--open|--done] [--no-summary]
-                   list all tasks, only the open ones or only the done ones;
-                   --no-summary leaves out the summary line
-  done ID          mark a task as done
-  remove ID        remove a task
-  edit ID TEXT...  change the text of a task
-  tui              browse and tick off tasks in the terminal
-`
 
 // runTUI runs the terminal UI for the list until the user quits. Tests replace
 // it so that no terminal is needed.
@@ -66,8 +55,14 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return remove(args[1:], stdout, stderr, path)
 	case "edit":
 		return edit(args[1:], stdout, stderr, path)
+	case "move":
+		return move(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
+	case "__ids":
+		return ids(args[1:], stdout, path)
+	case "completion":
+		return completion(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "todo: unknown command %q\n", args[0])
 		return 1
@@ -232,6 +227,39 @@ func edit(args []string, stdout, stderr io.Writer, path string) int {
 	return 0
 }
 
+// errUnchanged stops Update before it saves when move changes nothing.
+var errUnchanged = errors.New("unchanged")
+
+func move(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) != 2 {
+		return fail(stderr, fmt.Errorf("move: expected an ID and a position"))
+	}
+	id, err := strconv.Atoi(args[0])
+	if err != nil {
+		return fail(stderr, fmt.Errorf("move: invalid ID %q", args[0]))
+	}
+	pos, err := strconv.Atoi(args[1])
+	if err != nil {
+		return fail(stderr, fmt.Errorf("move: invalid position %q", args[1]))
+	}
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		before := l.Tasks()
+		if t, err = l.Move(id, pos); err != nil {
+			return err
+		}
+		if slices.Equal(before, l.Tasks()) {
+			return errUnchanged // already there: do not rewrite the file
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errUnchanged) {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, format(t))
+	return 0
+}
+
 func tuiCmd(args []string, stderr io.Writer, path string) int {
 	if len(args) != 0 {
 		return fail(stderr, fmt.Errorf("tui: unexpected argument %q", args[0]))
@@ -244,4 +272,59 @@ func tuiCmd(args []string, stderr io.Writer, path string) int {
 		return fail(stderr, err)
 	}
 	return 0
+}
+
+func completion(args []string, stdout, stderr io.Writer) int {
+	names := strings.Join(shells, ", ")
+	if len(args) != 1 {
+		return fail(stderr, fmt.Errorf("completion: expected one shell (%s)", names))
+	}
+	script, ok := completionScript(args[0])
+	if !ok {
+		return fail(stderr, fmt.Errorf("completion: unknown shell %q (expected one of %s)", args[0], names))
+	}
+	fmt.Fprint(stdout, script)
+	return 0
+}
+
+// idTextWidth is the number of runes of a task that ids prints.
+const idTextWidth = 60
+
+// ids is the helper of the completion scripts. It prints the ID and the text
+// of each task as ID<TAB>text, in the order of the list, with the text made
+// safe and cut to one line. It only reads the file, and prints nothing and
+// succeeds when the file cannot be read, so that a broken file does not spoil
+// the completion.
+func ids(args []string, stdout io.Writer, path string) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		for _, c := range commands {
+			if c.name == idsCommand {
+				fmt.Fprintf(stdout, "usage: todo %s\n%s\n", c.name, strings.Join(c.desc, "\n"))
+			}
+		}
+		return 0
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return 0
+	}
+	for _, t := range l.Tasks() {
+		fmt.Fprintf(stdout, "%d\t%s\n", t.ID, oneLine(t.Text))
+	}
+	return 0
+}
+
+// oneLine makes text safe to print and cuts it to idTextWidth runes. The line
+// and paragraph separators, which Safe leaves, count as unsafe here.
+func oneLine(text string) string {
+	rs := []rune(todo.Safe(text))
+	for i, r := range rs {
+		if r == '\u2028' || r == '\u2029' {
+			rs[i] = '\uFFFD'
+		}
+	}
+	if len(rs) > idTextWidth {
+		rs = append(rs[:idTextWidth-1], '…')
+	}
+	return string(rs)
 }
