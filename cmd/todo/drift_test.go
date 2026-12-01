@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/yagihash/todo/internal/todo"
 )
 
 // What the program accepts is read from the source of main.go, not from the
@@ -147,6 +149,7 @@ func diff(a, b []string) []string {
 }
 
 func TestCompletionDoesNotDrift(t *testing.T) {
+	stubTUI(t, func(*todo.List, string) error { return nil })
 	cmds, flags := programSurface(t)
 
 	// The usage text, which the program prints, names the same commands.
