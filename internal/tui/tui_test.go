@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -158,6 +159,174 @@ func TestView(t *testing.T) {
 	}
 	m.message = "boom"
 	want = "  1  [x] buy milk\n> 2  [ ] walk dog\nboom\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+}
+
+func typeText(t *testing.T, m Model, s string) Model {
+	t.Helper()
+	for _, r := range s {
+		m, _ = press(t, m, ch(r))
+	}
+	return m
+}
+
+var (
+	esc       = tea.KeyPressMsg{Code: tea.KeyEscape}
+	backspace = tea.KeyPressMsg{Code: tea.KeyBackspace}
+)
+
+func loadTexts(t *testing.T, path string) []string {
+	t.Helper()
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, k := range l.Tasks() {
+		got = append(got, k.Text)
+	}
+	return got
+}
+
+func TestAdd(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	m, _ = press(t, m, ch('a'))
+	m = typeText(t, m, "buy milk")
+	m, _ = press(t, m, enter)
+	if m.inputOn {
+		t.Fatal("input mode still on")
+	}
+	if m.cursor != 2 {
+		t.Fatalf("cursor = %d, want 2", m.cursor)
+	}
+	want := []string{"a", "b", "buy milk"}
+	if got := loadTexts(t, path); !slices.Equal(got, want) {
+		t.Fatalf("saved = %q", got)
+	}
+	if got := m.list.Tasks(); len(got) != 3 || got[2].Text != "buy milk" {
+		t.Fatalf("tasks = %+v", got)
+	}
+}
+
+func TestAddCursorMovesFromTop(t *testing.T) {
+	m, _ := newModel(t, "a", "b")
+	m, _ = press(t, m, ch('a'), ch('x'), enter)
+	if m.cursor != 2 {
+		t.Fatalf("cursor = %d", m.cursor)
+	}
+}
+
+func TestInputBackspace(t *testing.T) {
+	m, _ := newModel(t)
+	m, _ = press(t, m, ch('a'))
+	m = typeText(t, m, "ab日本")
+	m, _ = press(t, m, backspace)
+	if got := string(m.input); got != "ab日" {
+		t.Fatalf("input = %q", got)
+	}
+	m, _ = press(t, m, backspace, backspace, backspace, backspace)
+	if len(m.input) != 0 {
+		t.Fatalf("input = %q", string(m.input))
+	}
+}
+
+func TestInputPaste(t *testing.T) {
+	m, path := newModel(t)
+	m, _ = press(t, m, ch('a'))
+	next, _ := m.Update(tea.PasteMsg{Content: "買い物 milk"})
+	m = next.(Model)
+	_, _ = press(t, m, enter)
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"買い物 milk"}) {
+		t.Fatalf("saved = %q", got)
+	}
+}
+
+func TestInputEscape(t *testing.T) {
+	m, path := newModel(t, "a")
+	before := m.View().Content
+	m, _ = press(t, m, ch('a'))
+	m = typeText(t, m, "x")
+	m, _ = press(t, m, esc)
+	if m.inputOn || m.View().Content != before {
+		t.Fatalf("not restored: %q", m.View().Content)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("file was written")
+	}
+	m, _ = press(t, m, ch('a'))
+	if len(m.input) != 0 {
+		t.Fatal("old text kept")
+	}
+}
+
+func TestInputEmpty(t *testing.T) {
+	m, path := newModel(t, "a")
+	m, _ = press(t, m, ch('a'), space, space, enter)
+	if !m.inputOn || string(m.input) != "  " {
+		t.Fatalf("inputOn = %v, input = %q", m.inputOn, string(m.input))
+	}
+	if m.message != todo.ErrEmptyText.Error() {
+		t.Fatalf("message = %q", m.message)
+	}
+	if len(m.list.Tasks()) != 1 {
+		t.Fatal("task added")
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("file was written")
+	}
+}
+
+func TestInputIgnoredKeys(t *testing.T) {
+	m, _ := newModel(t, "a", "b")
+	m, cmd := press(t, m, ch('a'), ch('j'), ch('q'), down, up, tea.KeyPressMsg{Code: tea.KeyTab})
+	if cmd != nil {
+		t.Fatal("q quit in input mode")
+	}
+	if string(m.input) != "jq" || m.cursor != 0 || !m.inputOn {
+		t.Fatalf("input = %q, cursor = %d", string(m.input), m.cursor)
+	}
+	_, cmd = press(t, m, ctrlC)
+	if cmd == nil {
+		t.Fatal("ctrl+c did not quit")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("ctrl+c did not quit")
+	}
+}
+
+func TestInputSaveFailure(t *testing.T) {
+	m, _ := newModel(t, "a")
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.path = filepath.Join(file, "todo.json")
+	m, _ = press(t, m, ch('a'))
+	m = typeText(t, m, "new")
+	m, _ = press(t, m, enter)
+	if m.inputOn || m.message == "" {
+		t.Fatalf("inputOn = %v, message = %q", m.inputOn, m.message)
+	}
+	if got := m.list.Tasks(); len(got) != 1 || got[0].Text != "a" {
+		t.Fatalf("tasks = %+v", got)
+	}
+	if m.cursor != 0 {
+		t.Fatalf("cursor = %d", m.cursor)
+	}
+}
+
+func TestInputView(t *testing.T) {
+	m, _ := newModel(t, "buy milk")
+	m, _ = press(t, m, ch('a'))
+	m = typeText(t, m, "日本")
+	want := "> 1  [ ] buy milk\n> 日本\n\n" + inputHelp + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+	m, _ = press(t, m, backspace, backspace, enter)
+	want = "> 1  [ ] buy milk\n> \n" + todo.ErrEmptyText.Error() + "\n" + inputHelp + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}

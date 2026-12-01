@@ -10,7 +10,11 @@ import (
 	"github.com/yagihash/todo/internal/todo"
 )
 
-const help = "j/k or up/down: move  space/enter: toggle  q: quit"
+const (
+	help      = "j/k or up/down: move  space/enter: toggle  a: add  q: quit"
+	inputHelp = "enter: add  esc: cancel"
+	prompt    = "> "
+)
 
 // Model is the state of the TUI. It implements tea.Model.
 type Model struct {
@@ -18,6 +22,8 @@ type Model struct {
 	path    string
 	cursor  int
 	message string
+	input   []rune // the text typed so far, in input mode
+	inputOn bool   // keys go to the input line, not to the list
 }
 
 var _ tea.Model = Model{}
@@ -32,11 +38,21 @@ func (m Model) Init() tea.Cmd { return nil }
 
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if paste, ok := msg.(tea.PasteMsg); ok {
+		if m.inputOn {
+			m.message = ""
+			m.input = append(m.input, []rune(paste.Content)...)
+		}
+		return m, nil
+	}
 	key, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return m, nil
 	}
 	m.message = ""
+	if m.inputOn {
+		return m.updateInput(key)
+	}
 	n := len(m.list.Tasks())
 	switch key.Keystroke() {
 	case "q", "ctrl+c":
@@ -53,8 +69,57 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if n > 0 {
 			m.toggle()
 		}
+	case "a":
+		m.inputOn = true
+		m.input = nil
 	}
 	return m, nil
+}
+
+// updateInput handles a key in input mode.
+func (m Model) updateInput(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch key.Keystroke() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc":
+		m.inputOn = false
+		m.input = nil
+	case "enter":
+		m.confirm()
+	case "backspace":
+		if len(m.input) > 0 {
+			m.input = m.input[:len(m.input)-1]
+		}
+	default:
+		if key.Text != "" {
+			m.input = append(m.input, []rune(key.Text)...)
+		}
+	}
+	return m, nil
+}
+
+// confirm adds the typed text as a task and saves. An empty text is refused
+// and the input mode stays on. If saving fails, the list is made equal to the
+// file again, the error is put on the message line and the input mode ends.
+func (m *Model) confirm() {
+	t, err := m.list.Add(string(m.input))
+	if err != nil {
+		m.message = err.Error()
+		return
+	}
+	m.inputOn = false
+	m.input = nil
+	if err := m.list.Save(m.path); err != nil {
+		if l, lerr := todo.Load(m.path); lerr == nil {
+			m.list = l
+		} else if _, rerr := m.list.Remove(t.ID); rerr != nil {
+			err = fmt.Errorf("%w (undo: %v)", err, rerr)
+		}
+		m.cursor = min(m.cursor, max(len(m.list.Tasks())-1, 0))
+		m.message = err.Error()
+		return
+	}
+	m.cursor = len(m.list.Tasks()) - 1
 }
 
 // toggle flips the done state of the task under the cursor and saves. If
@@ -94,7 +159,14 @@ func (m Model) render() string {
 		}
 		fmt.Fprintf(&b, "%s %d  %s %s\n", marker, t.ID, box, t.Text)
 	}
+	if m.inputOn {
+		b.WriteString(prompt + string(m.input) + "\n")
+	}
 	b.WriteString(m.message + "\n")
-	b.WriteString(help + "\n")
+	if m.inputOn {
+		b.WriteString(inputHelp + "\n")
+	} else {
+		b.WriteString(help + "\n")
+	}
 	return b.String()
 }
