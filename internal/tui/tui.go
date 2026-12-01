@@ -155,8 +155,12 @@ func (m *Model) apply(focus int, fn func(*todo.List) error) error {
 	if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) {
 		return err
 	}
-	if l, lerr := todo.Load(m.path); lerr == nil {
+	l, lerr := todo.Load(m.path)
+	if lerr == nil {
 		m.list = l
+	}
+	if err != nil && !errors.Is(err, todo.ErrNotFound) {
+		err = &saveError{err: err, reloadErr: lerr}
 	}
 	tasks = m.list.Tasks()
 	for i, t := range tasks {
@@ -169,6 +173,17 @@ func (m *Model) apply(focus int, fn func(*todo.List) error) error {
 	return err
 }
 
+// saveError is the error of apply when saving failed. reloadErr is the error
+// of reading the file again, or nil when the list on the screen is now the
+// one in the file.
+type saveError struct {
+	err       error
+	reloadErr error
+}
+
+func (e *saveError) Error() string { return saveFailedMessage(e.err, e.reloadErr) }
+func (e *saveError) Unwrap() error { return e.err }
+
 // failMessage returns the text for the message line for an error of apply.
 func failMessage(id int, err error) string {
 	switch {
@@ -177,7 +192,7 @@ func failMessage(id int, err error) string {
 	case errors.Is(err, todo.ErrNotFound):
 		return fmt.Sprintf("task %d is gone", id)
 	}
-	return err.Error()
+	return err.Error() // a failed save: see saveError
 }
 
 // remove removes the task asked for and saves. If the task is gone, the
@@ -273,6 +288,15 @@ func (m *Model) toggle() {
 	if err != nil {
 		m.message = failMessage(t.ID, err)
 	}
+}
+
+// saveFailedMessage builds the message for a failed save; lerr is the error
+// of reloading the file, or nil when the reload worked.
+func saveFailedMessage(err, lerr error) string {
+	if lerr != nil {
+		return fmt.Sprintf("could not save: %v; could not reload the file either (%v); keeping the list on the screen", err, lerr)
+	}
+	return fmt.Sprintf("could not save: %v; showing the list as it is in the file", err)
 }
 
 // moveTask moves the task under the cursor by delta places (-1 up, 1 down)

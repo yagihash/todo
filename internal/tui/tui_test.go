@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1052,5 +1053,113 @@ func TestMoveTaskHelp(t *testing.T) {
 	m, _ := newModel(t, "a")
 	if got := m.View().Content; !strings.Contains(got, "K/J: move task") {
 		t.Fatalf("View = %q", got)
+	}
+}
+
+func TestSaveFailedMessage(t *testing.T) {
+	err := errors.New("boom")
+	if got, want := saveFailedMessage(err, nil), "could not save: boom; showing the list as it is in the file"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	got := saveFailedMessage(err, errors.New("nope"))
+	if !strings.Contains(got, "could not save: boom") || !strings.Contains(got, "could not reload") || !strings.Contains(got, "nope") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// changedElsewhere returns a model for the list a, b, c whose file was then
+// replaced by another process with x, y, and in which saving fails because the
+// directory of the file cannot be written. It skips the test where that
+// cannot be made to happen (root, or a file system that ignores the mode).
+func changedElsewhere(t *testing.T) Model {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "d")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "todo.json")
+	m := New(&todo.List{}, path)
+	for _, s := range []string{"a", "b", "c"} {
+		if _, err := m.list.Add(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	elsewhere := &todo.List{}
+	for _, s := range []string{"x", "y"} {
+		if _, err := elsewhere.Add(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := elsewhere.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if f, err := os.CreateTemp(dir, "probe-*"); err == nil {
+		f.Close()
+		t.Skip("the directory is writable in spite of its mode (root?)")
+	}
+	return m
+}
+
+func TestSaveFailureShowsFile(t *testing.T) {
+	const suffix = "; showing the list as it is in the file"
+	ops := []struct {
+		name   string
+		keys   []tea.KeyPressMsg
+		cursor int // line 2 of a, b, c, clamped to the file's two lines, or line 0
+	}{
+		{"toggle", []tea.KeyPressMsg{down, down, space}, 1},
+		{"add", []tea.KeyPressMsg{ch('a'), ch('n'), enter}, 0},
+		{"edit", []tea.KeyPressMsg{ch('e'), ch('n'), enter}, 0},
+		{"remove", []tea.KeyPressMsg{down, down, ch('d'), ch('y')}, 1},
+	}
+	for _, op := range ops {
+		t.Run(op.name, func(t *testing.T) {
+			m := changedElsewhere(t)
+			m, _ = press(t, m, op.keys...)
+			if !strings.HasPrefix(m.message, "could not save: ") || !strings.HasSuffix(m.message, suffix) {
+				t.Fatalf("message = %q", m.message)
+			}
+			if got := texts(m); !slices.Equal(got, []string{"x", "y"}) {
+				t.Fatalf("tasks = %q", got)
+			}
+			if m.cursor != op.cursor {
+				t.Fatalf("cursor = %d, want %d", m.cursor, op.cursor)
+			}
+			if !strings.Contains(m.View().Content, suffix) {
+				t.Fatalf("View = %q", m.View().Content)
+			}
+		})
+	}
+}
+
+func TestSaveFailureCursorLine(t *testing.T) {
+	m := changedElsewhere(t)
+	m, _ = press(t, m, down, space) // line 1 of a, b, c; the file has x, y
+	if m.cursor != 1 {
+		t.Fatalf("cursor = %d, want 1", m.cursor)
+	}
+	m, _ = press(t, m, ch('j')) // the list has only two lines: stays on the last
+	if m.cursor != 1 {
+		t.Fatalf("cursor = %d, want 1", m.cursor)
+	}
+}
+
+func TestSaveFailureKeepsListWhenReloadFails(t *testing.T) {
+	m, _ := newModel(t, "a", "b")
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.path = filepath.Join(file, "todo.json") // neither save nor load can work
+	m, _ = press(t, m, down, space)
+	if !strings.Contains(m.message, "could not reload") {
+		t.Fatalf("message = %q", m.message)
+	}
+	if got := m.list.Tasks(); len(got) != 2 || got[1].Done {
+		t.Fatalf("tasks = %+v", got)
 	}
 }
