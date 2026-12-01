@@ -202,6 +202,8 @@ func (l *List) Save(path string) error {
 }
 
 // syncDirFunc is syncDir; tests replace it to make the sync fail.
+// Because it is a package variable, tests in this package that call Save
+// must not use t.Parallel().
 var syncDirFunc = syncDir
 
 // syncDir flushes the directory so that a rename in it survives a crash.
