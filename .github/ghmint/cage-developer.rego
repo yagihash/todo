@@ -6,12 +6,15 @@ issuer := "https://yagihash.github.io/cages"
 
 app := "yagihash-cage-developer"
 
-# No checks and no statuses: only the gate App reports cage/gate. No workflows: a change to .github/workflows goes through the user.
+# No checks and no statuses: only the gate App reports cage/gate. workflows: write lets the developer push a change to
+# .github/workflows when a task asks for it (the developer's prompt still forbids it otherwise); the pull request goes through
+# the reviewer and the gate like any other, and the user reviews it.
 permissions := {
 	"contents": "write",
 	"pull_requests": "write",
 	"issues": "write",
 	"actions": "read",
+	"workflows": "write",
 }
 
 # sub is the machine (`cage key show` prints it); the other claims say what the token is for.
