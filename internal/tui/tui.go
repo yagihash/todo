@@ -137,13 +137,7 @@ func (m *Model) remove() {
 		return
 	}
 	if err := m.list.Save(m.path); err != nil {
-		if l, lerr := todo.Load(m.path); lerr == nil {
-			m.list = l
-		} else {
-			m.list = snap
-		}
-		m.cursor = min(m.cursor, max(len(m.list.Tasks())-1, 0))
-		m.message = err.Error()
+		m.recoverSave(err, func() error { m.list = snap; return nil })
 		return
 	}
 	m.removing = false
@@ -201,13 +195,7 @@ func (m *Model) confirm() {
 	m.inputOn, m.editing = false, false
 	m.input = nil
 	if err := m.list.Save(m.path); err != nil {
-		if l, lerr := todo.Load(m.path); lerr == nil {
-			m.list = l
-		} else if uerr := undo(); uerr != nil {
-			err = fmt.Errorf("%w (undo: %v)", err, uerr)
-		}
-		m.cursor = min(m.cursor, max(len(m.list.Tasks())-1, 0))
-		m.message = err.Error()
+		m.recoverSave(err, undo)
 		return
 	}
 	if !editing {
@@ -224,11 +212,32 @@ func (m *Model) toggle() {
 		return
 	}
 	if err := m.list.Save(m.path); err != nil {
-		if _, uerr := m.list.SetDone(t.ID, t.Done); uerr != nil {
-			err = fmt.Errorf("%w (undo: %v)", err, uerr)
-		}
-		m.message = err.Error()
+		m.recoverSave(err, func() error { _, e := m.list.SetDone(t.ID, t.Done); return e })
 	}
+}
+
+// recoverSave handles a failed save: the list is made equal to the file again
+// and the message line says so. If the file cannot be loaded, undo puts the
+// list on the screen back as it was before the change and the message says
+// that too. The cursor stays on its line, or goes to the last task.
+func (m *Model) recoverSave(err error, undo func() error) {
+	l, lerr := todo.Load(m.path)
+	if lerr == nil {
+		m.list = l
+	} else if uerr := undo(); uerr != nil {
+		lerr = fmt.Errorf("%w (undo: %v)", lerr, uerr)
+	}
+	m.cursor = min(m.cursor, max(len(m.list.Tasks())-1, 0))
+	m.message = saveFailedMessage(err, lerr)
+}
+
+// saveFailedMessage builds the message for a failed save; lerr is the error
+// of reloading the file, or nil when the reload worked.
+func saveFailedMessage(err, lerr error) string {
+	if lerr != nil {
+		return fmt.Sprintf("could not save: %v; could not reload the file either (%v); keeping the list on the screen", err, lerr)
+	}
+	return fmt.Sprintf("could not save: %v; showing the list as it is in the file", err)
 }
 
 // View implements tea.Model.
