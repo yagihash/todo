@@ -27,7 +27,9 @@ type List struct {
 	nextID int
 }
 
-// Add appends a new task and returns it. IDs start at 1 and are never reused.
+// Add appends a new task and returns it. IDs start at 1 and count up from the
+// list's next ID; an ID given out once is not given again (Load and Save keep
+// the counter in the file).
 func (l *List) Add(text string) (Task, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -56,10 +58,8 @@ func (l *List) Done(id int) error {
 }
 
 // Remove deletes the task with the given ID and returns it. The ID is not given
-// to a later task of this list: Add keeps counting after the largest ID ever
-// given. The file format keeps no such counter, so after Save and Load the
-// next ID is derived from the tasks left; removing the task with the largest
-// ID lets a later Load hand that ID out again.
+// to a later task: the next ID of the list is not lowered, and Save keeps it in
+// the file, so this holds across runs too.
 func (l *List) Remove(id int) (Task, error) {
 	for i, t := range l.tasks {
 		if t.ID == id {

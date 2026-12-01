@@ -177,3 +177,15 @@ func TestSaveErrors(t *testing.T) {
 	t.Run("remove", func(t *testing.T) { check(t, setup(t), "remove", "1") })
 	t.Run("edit", func(t *testing.T) { check(t, setup(t), "edit", "1", "y") })
 }
+
+func TestIDNotReusedAcrossRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "a")
+	runCmd(t, path, "add", "b")
+	if code, _, _ := runCmd(t, path, "remove", "2"); code != 0 {
+		t.Fatalf("remove: code=%d", code)
+	}
+	if code, out, _ := runCmd(t, path, "add", "c"); code != 0 || out != "3  [ ] c\n" {
+		t.Fatalf("add: code=%d out=%q", code, out)
+	}
+}

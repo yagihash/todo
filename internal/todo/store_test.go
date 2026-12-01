@@ -97,8 +97,9 @@ func TestSaveEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(path)
-	if strings.TrimSpace(string(b)) != "[]" {
-		t.Errorf("file = %q, want []", b)
+	want := "{\n  \"next_id\": 1,\n  \"tasks\": []\n}"
+	if strings.TrimSpace(string(b)) != want {
+		t.Errorf("file = %q, want %q", b, want)
 	}
 }
 
@@ -339,5 +340,121 @@ func TestSaveSyncDirError(t *testing.T) {
 	}
 	if _, err := Load(path); err != nil {
 		t.Errorf("file not in place: %v", err)
+	}
+}
+
+func writeFile(t *testing.T, data string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "todos.json")
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestNewFormatRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	l := &List{}
+	for _, s := range []string{"a", "b", "c"} {
+		if _, err := l.Add(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := l.Remove(2); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.Contains(string(b), `"next_id": 4`) {
+		t.Errorf("file = %s, want next_id 4", b)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Tasks(), l.Tasks()) {
+		t.Errorf("Tasks() = %+v, want %+v", got.Tasks(), l.Tasks())
+	}
+	if task, _ := got.Add("d"); task.ID != 4 {
+		t.Errorf("ID = %d, want 4", task.ID)
+	}
+}
+
+func TestOldFormatUpgraded(t *testing.T) {
+	path := writeFile(t, `[{"id":2,"text":"a","done":false},{"id":5,"text":"b","done":true}]`)
+	l, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.Contains(string(b), `"next_id": 6`) || !strings.Contains(string(b), `"tasks"`) {
+		t.Errorf("file = %s, want the new format with next_id 6", b)
+	}
+}
+
+func TestLastIDNotReused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	l := &List{}
+	l.Add("a")
+	l.Add("b")
+	if _, err := l.Remove(2); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task, _ := l.Add("c"); task.ID != 3 {
+		t.Errorf("ID = %d, want 3", task.ID)
+	}
+}
+
+func TestLoadChecksNextID(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+		want string
+	}{
+		{"zero", `{"next_id":0,"tasks":[]}`, "next_id 0"},
+		{"negative", `{"next_id":-2,"tasks":[]}`, "next_id -2"},
+		{"missing", `{"tasks":[]}`, "next_id 0"},
+		{"equal to task ID", `{"next_id":2,"tasks":[{"id":2,"text":"a","done":false}]}`, "next_id 2 is not greater"},
+		{"below task ID", `{"next_id":1,"tasks":[{"id":1,"text":"a","done":false},{"id":4,"text":"b","done":false}]}`, "next_id 1 is not greater"},
+		{"not a number", `{"next_id":"x","tasks":[]}`, "parse"},
+		{"number", `42`, "neither"},
+		{"null", `null`, "neither"},
+		{"string", `"x"`, "neither"},
+		{"empty file", ``, "parse"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeFile(t, tt.data)
+			l, err := Load(path)
+			if err == nil {
+				t.Fatalf("Load = %+v, want an error", l.Tasks())
+			}
+			if !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error = %q, want it to name %s and contain %q", err, path, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadNewFormatValid(t *testing.T) {
+	path := writeFile(t, `{"next_id":10,"tasks":[{"id":2,"text":"a","done":false}]}`)
+	l, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task, _ := l.Add("b"); task.ID != 10 {
+		t.Errorf("ID = %d, want 10", task.ID)
 	}
 }

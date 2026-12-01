@@ -1,6 +1,7 @@
 package todo
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,15 +28,31 @@ func DefaultPath() (string, error) {
 }
 
 // ErrInvalidFile is wrapped by the error Load returns when the file is valid
-// JSON but its tasks break the rules: IDs are positive, unique and increasing.
+// JSON but breaks the rules: it is neither a list of tasks nor an object with
+// "next_id" and "tasks", task IDs are not positive, unique and increasing, or
+// next_id is not greater than every task ID.
 var ErrInvalidFile = errors.New("invalid todo file")
 
+// fileData is the file format: the counter and the tasks.
+type fileData struct {
+	NextID int    `json:"next_id"`
+	Tasks  []Task `json:"tasks"`
+}
+
 // Load reads the list from the JSON file at path. A missing file is an empty
-// list. A file that is not valid JSON is an error that names the file. A file
-// whose task IDs are not positive, unique and in increasing order is an error
-// (wrapping ErrInvalidFile) that names the file and the task; it is never
-// repaired. Gaps in the IDs are fine. New tasks get IDs after the largest one
-// in the file.
+// list. A file that is not valid JSON is an error that names the file.
+//
+// Two formats are read. The current one is an object {"next_id": N, "tasks":
+// [...]}: next_id must be a positive number greater than every task ID, and
+// new tasks get IDs from it, so an ID that was given out once is not given
+// again, also after the task was removed and across runs. The old one is a
+// plain JSON array of tasks, for which new tasks get IDs after the largest one
+// in the file; Save upgrades it to the current format.
+//
+// A file that is neither of the two, whose task IDs are not positive, unique
+// and in increasing order, or whose next_id is not valid is an error (wrapping
+// ErrInvalidFile) that names the file; it is never repaired. Gaps in the IDs
+// are fine.
 func Load(path string) (*List, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -44,10 +61,25 @@ func Load(path string) (*List, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	var tasks []Task
-	if err := json.Unmarshal(data, &tasks); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+	var fd fileData
+	trimmed := bytes.TrimLeft(data, " \t\r\n")
+	switch {
+	case len(trimmed) > 0 && trimmed[0] == '[':
+		if err := json.Unmarshal(data, &fd.Tasks); err != nil {
+			return nil, fmt.Errorf("parse %s: %w", path, err)
+		}
+	case len(trimmed) > 0 && trimmed[0] == '{':
+		if err := json.Unmarshal(data, &fd); err != nil {
+			return nil, fmt.Errorf("parse %s: %w", path, err)
+		}
+	default:
+		if !json.Valid(data) {
+			var v any
+			return nil, fmt.Errorf("parse %s: %w", path, json.Unmarshal(data, &v))
+		}
+		return nil, fmt.Errorf("%s: the file is neither a list of tasks nor an object with next_id and tasks: %w", path, ErrInvalidFile)
 	}
+	tasks := fd.Tasks
 	l := &List{tasks: tasks}
 	first := make(map[int]int, len(tasks)) // ID -> position of the first task with it
 	for i, t := range tasks {
@@ -64,6 +96,15 @@ func Load(path string) (*List, error) {
 		}
 		first[t.ID] = i + 1
 		l.nextID = t.ID
+	}
+	if trimmed[0] == '{' {
+		if fd.NextID <= 0 {
+			return nil, fmt.Errorf("%s: next_id %d must be a positive number: %w", path, fd.NextID, ErrInvalidFile)
+		}
+		if fd.NextID <= l.nextID {
+			return nil, fmt.Errorf("%s: next_id %d is not greater than the largest task ID %d: %w", path, fd.NextID, l.nextID, ErrInvalidFile)
+		}
+		l.nextID = fd.NextID - 1
 	}
 	return l, nil
 }
@@ -97,7 +138,8 @@ func resolveLink(path string) (string, error) {
 	return "", errors.New("too many levels of symbolic links")
 }
 
-// Save writes the list to path as JSON. It creates the directory (mode 0700)
+// Save writes the list to path as JSON in the current format, an object with
+// next_id and tasks, so the first save of an old file upgrades it. It creates the directory (mode 0700)
 // when it is missing, and replaces the file (mode 0600) atomically: it writes
 // a temporary file in the same directory, renames it and syncs the directory
 // (not on Windows). When path is a symbolic link, Save writes to the file the
@@ -126,7 +168,7 @@ func (l *List) Save(path string) error {
 	if tasks == nil {
 		tasks = []Task{}
 	}
-	data, err := json.MarshalIndent(tasks, "", "  ")
+	data, err := json.MarshalIndent(fileData{NextID: l.nextID + 1, Tasks: tasks}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode for %s: %w", name, err)
 	}

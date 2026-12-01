@@ -45,6 +45,12 @@ Errors go to standard error with exit code 1. `todo` with no arguments prints th
 The list is saved as JSON in `todo/todos.json` under the user config directory
 (`os.UserConfigDir`). Set `TODO_FILE` to use another file.
 
+The file is an object with the tasks and the counter for the next ID, for
+example `{"next_id": 3, "tasks": [...]}`. The counter is kept so that the ID of
+a removed task is never given to a new one, also across runs. A file in the old
+format (a plain array of tasks) is still read and is upgraded the next time the
+list is saved.
+
 ## Development
 
 ```sh
