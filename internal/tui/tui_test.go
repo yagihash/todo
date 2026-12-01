@@ -702,7 +702,6 @@ func TestScrollBottom(t *testing.T) {
 	m := sized(t, 6, 10)
 	m, _ = press(t, m, ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'))
 	want := "↑ 7 more\n  8  [ ] th\n  9  [ ] ti\n> 10  [ ] tj\n\n" + help + "\n"
-	want = "↑ 7 more\n  8  [ ] th\n  9  [ ] ti\n> 10  [ ] tj\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
