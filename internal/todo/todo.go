@@ -48,13 +48,20 @@ func (l *List) Tasks() []Task {
 
 // Done marks the task with the given ID as done.
 func (l *List) Done(id int) error {
+	_, err := l.SetDone(id, true)
+	return err
+}
+
+// SetDone sets the done flag of the task with the given ID and returns the
+// task. Setting the state the task already has is not an error.
+func (l *List) SetDone(id int, done bool) (Task, error) {
 	for i := range l.tasks {
 		if l.tasks[i].ID == id {
-			l.tasks[i].Done = true
-			return nil
+			l.tasks[i].Done = done
+			return l.tasks[i], nil
 		}
 	}
-	return fmt.Errorf("task %d: %w", id, ErrNotFound)
+	return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 }
 
 // Remove deletes the task with the given ID and returns it. The ID is not given

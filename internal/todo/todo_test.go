@@ -274,3 +274,49 @@ func TestEdit(t *testing.T) {
 		})
 	}
 }
+
+func TestSetDone(t *testing.T) {
+	// The list holds 1 "a" (not done) and 2 "b" (done).
+	tests := []struct {
+		name     string
+		id       int
+		done     bool
+		wantTask Task
+		wantErr  error
+		wantMsg  string
+		want     []Task
+	}{
+		{"not done to done", 1, true, Task{1, "a", true}, nil, "", []Task{{1, "a", true}, {2, "b", true}}},
+		{"done to not done", 2, false, Task{2, "b", false}, nil, "", []Task{{1, "a", false}, {2, "b", false}}},
+		{"done twice", 2, true, Task{2, "b", true}, nil, "", []Task{{1, "a", false}, {2, "b", true}}},
+		{"not done twice", 1, false, Task{1, "a", false}, nil, "", []Task{{1, "a", false}, {2, "b", true}}},
+		{"unknown", 3, true, Task{}, ErrNotFound, "task 3: not found", []Task{{1, "a", false}, {2, "b", true}}},
+		{"zero", 0, false, Task{}, ErrNotFound, "task 0: not found", []Task{{1, "a", false}, {2, "b", true}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var l List
+			for _, text := range []string{"a", "b"} {
+				if _, err := l.Add(text); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := l.Done(2); err != nil {
+				t.Fatal(err)
+			}
+			got, err := l.SetDone(tt.id, tt.done)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("SetDone(%d, %v) error = %v, want %v", tt.id, tt.done, err, tt.wantErr)
+			}
+			if err != nil && err.Error() != tt.wantMsg {
+				t.Errorf("error message = %q, want %q", err.Error(), tt.wantMsg)
+			}
+			if got != tt.wantTask {
+				t.Errorf("SetDone(%d, %v) = %+v, want %+v", tt.id, tt.done, got, tt.wantTask)
+			}
+			if tasks := l.Tasks(); !reflect.DeepEqual(tasks, tt.want) {
+				t.Errorf("Tasks() = %+v, want %+v", tasks, tt.want)
+			}
+		})
+	}
+}
