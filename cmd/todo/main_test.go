@@ -246,7 +246,9 @@ func TestTUIErrors(t *testing.T) {
 	}
 
 	bad := filepath.Join(t.TempDir(), "bad.json")
-	os.WriteFile(bad, []byte("not json"), 0o644)
+	if err := os.WriteFile(bad, []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if code, _, errs := runCmd(t, bad, "tui"); code != 1 || !strings.HasPrefix(errs, "todo: ") || called {
 		t.Fatalf("bad file: code=%d err=%q called=%v", code, errs, called)
 	}
