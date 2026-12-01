@@ -89,7 +89,6 @@ Errors go to standard error with exit code 1. `todo` with no arguments prints th
 
 - `j` or down, `k` or up: move the cursor.
 - `K`, `J`: move the task under the cursor one place up or down and save; the cursor goes with it. Nothing happens at the first or last place.
-- `K`, `J`: move the task under the cursor one place up or down and save; the cursor goes with it. Nothing happens at the first or last place.
 - space or enter: toggle the done state of the task under the cursor.
 - `a`: add a task. Type the text, then enter to add it or esc to cancel.
 - `e`: edit the task under the cursor. The text is put in the input line; change it, then enter to save or esc to cancel.
