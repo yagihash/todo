@@ -669,3 +669,117 @@ func TestRemoveView(t *testing.T) {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 }
+
+func sized(t *testing.T, h int, n int) Model {
+	t.Helper()
+	var ts []string
+	for i := 1; i <= n; i++ {
+		ts = append(ts, "t"+string(rune('a'+i-1)))
+	}
+	m, _ := newModel(t, ts...)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: h})
+	return next.(Model)
+}
+
+func TestScrollTop(t *testing.T) {
+	m := sized(t, 6, 10) // 4 rows: 3 tasks and a marker
+	want := "> 1  [ ] ta\n  2  [ ] tb\n  3  [ ] tc\n↓ 7 more\n\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+}
+
+func TestScrollMiddle(t *testing.T) {
+	m := sized(t, 7, 10) // 5 rows: 3 tasks and two markers
+	m, _ = press(t, m, down, down, down, down, down)
+	want := "↑ 3 more\n  4  [ ] td\n  5  [ ] te\n> 6  [ ] tf\n↓ 4 more\n\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+}
+
+func TestScrollBottom(t *testing.T) {
+	m := sized(t, 6, 10)
+	m, _ = press(t, m, ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'))
+	want := "↑ 7 more\n  8  [ ] th\n  9  [ ] ti\n> 10  [ ] tj\n\n" + help + "\n"
+	want = "↑ 7 more\n  8  [ ] th\n  9  [ ] ti\n> 10  [ ] tj\n\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+}
+
+func TestScrollPastEdge(t *testing.T) {
+	m := sized(t, 6, 10) // window of 3 tasks
+	m, _ = press(t, m, down, down)
+	if m.top != 0 {
+		t.Fatalf("top = %d, want 0", m.top)
+	}
+	m, _ = press(t, m, down) // cursor 3: the window moves by one, with the up marker
+	if !strings.Contains(m.View().Content, "↑ 2 more") || !strings.Contains(m.View().Content, "> 4") {
+		t.Fatalf("View = %q", m.View().Content)
+	}
+	m, _ = press(t, m, up, up, up)
+	if m.top != 0 || !strings.Contains(m.View().Content, "> 1") {
+		t.Fatalf("top = %d, View = %q", m.top, m.View().Content)
+	}
+}
+
+func TestScrollAddedTaskVisible(t *testing.T) {
+	m := sized(t, 6, 10)
+	m, _ = press(t, m, ch('a'))
+	m = typeText(t, m, "new")
+	m, _ = press(t, m, enter)
+	got := m.View().Content
+	if !strings.Contains(got, "> 11  [ ] new") {
+		t.Fatalf("View = %q", got)
+	}
+}
+
+func TestScrollResizeKeepsCursor(t *testing.T) {
+	m := sized(t, 20, 10)
+	m, _ = press(t, m, ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'))
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 5})
+	m = next.(Model)
+	got := m.View().Content
+	if !strings.Contains(got, "> 9") || len(strings.Split(got, "\n")) != 6 {
+		t.Fatalf("View = %q", got)
+	}
+}
+
+func TestScrollTinyHeights(t *testing.T) {
+	m := sized(t, 0, 3)
+	if got := m.View().Content; strings.Count(got, "\n") != 5 {
+		t.Fatalf("height 0 shows everything: %q", got)
+	}
+	m = sized(t, 1, 3)
+	if got, want := m.View().Content, help+"\n"; got != want {
+		t.Fatalf("height 1: View = %q, want %q", got, want)
+	}
+	m = sized(t, 3, 3)
+	m, _ = press(t, m, down, down)
+	if got, want := m.View().Content, "> 3  [ ] tc\n\n"+help+"\n"; got != want {
+		t.Fatalf("height 3: View = %q, want %q", got, want)
+	}
+	m = sized(t, 4, 3) // two rows: no markers
+	m, _ = press(t, m, down, down)
+	if got, want := m.View().Content, "  2  [ ] tb\n> 3  [ ] tc\n\n"+help+"\n"; got != want {
+		t.Fatalf("height 4: View = %q, want %q", got, want)
+	}
+	m = sized(t, 2, 3)
+	m, _ = press(t, m, ch('a'))
+	if got := m.View().Content; strings.Count(got, "\n") != 2 {
+		t.Fatalf("input on, height 2: %q", got)
+	}
+}
+
+func TestScrollRemoveShrinks(t *testing.T) {
+	m := sized(t, 6, 10)
+	for range 9 {
+		m, _ = press(t, m, ch('j'))
+	}
+	m, _ = press(t, m, ch('d'), ch('y'))
+	got := m.View().Content
+	if !strings.Contains(got, "> 9") || strings.Count(got, "\n") != 6 {
+		t.Fatalf("View = %q", got)
+	}
+}

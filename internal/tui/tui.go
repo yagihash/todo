@@ -31,6 +31,9 @@ type Model struct {
 	editID   int
 	removeID int  // the task asked to be removed, when removing is true
 	removing bool // the next key answers "remove ...?"
+	width    int  // size of the terminal; 0 until the first tea.WindowSizeMsg
+	height   int
+	top      int // index of the first task shown, when the list is scrolled
 }
 
 var _ tea.Model = Model{}
@@ -45,6 +48,17 @@ func (m Model) Init() tea.Cmd { return nil }
 
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	nm := next.(Model)
+	nm.scroll()
+	return nm, cmd
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width, m.height = size.Width, size.Height
+		return m, nil
+	}
 	if paste, ok := msg.(tea.PasteMsg); ok {
 		if m.inputOn {
 			m.message = ""
@@ -222,38 +236,113 @@ func (m Model) View() tea.View {
 	return tea.NewView(m.render())
 }
 
-func (m Model) render() string {
-	var b strings.Builder
-	tasks := m.list.Tasks()
-	if len(tasks) == 0 {
-		b.WriteString("No tasks.\n")
+// fixedLines is the number of lines that are always there below the tasks:
+// the input line when it is on, the message line and the help line.
+func (m Model) fixedLines() int {
+	if m.inputOn {
+		return 3
 	}
-	for i, t := range tasks {
-		marker, box := " ", "[ ]"
-		if i == m.cursor {
-			marker = ">"
+	return 2
+}
+
+// rows is the number of lines left for the tasks (and the markers), or -1 when
+// the height of the terminal is not known.
+func (m Model) rows() int {
+	if m.height <= 0 {
+		return -1
+	}
+	return max(m.height-m.fixedLines(), 0)
+}
+
+// span returns how many tasks are shown from index top, given rows lines and
+// n tasks. The markers take a line each, but only when there are at least
+// three lines; with less, the window has no markers.
+func span(top, n, rows int) int {
+	if rows < 3 {
+		return rows
+	}
+	w := rows
+	if top > 0 {
+		w--
+	}
+	if top+w < n { // a task is below: the marker takes a line
+		w--
+	}
+	return w
+}
+
+// scroll moves the window of tasks as little as needed, so that the cursor
+// is in it and no line is left empty while tasks are hidden above.
+func (m *Model) scroll() {
+	n, rows := len(m.list.Tasks()), m.rows()
+	if rows < 0 || n <= rows {
+		m.top = 0
+		return
+	}
+	m.top = min(max(m.top, 0), n-1)
+	for m.top > 0 && m.top+span(m.top, n, rows) > n {
+		m.top--
+	}
+	if m.cursor < m.top {
+		m.top = m.cursor
+	}
+	for m.top < m.cursor && m.cursor >= m.top+span(m.top, n, rows) {
+		m.top++
+	}
+}
+
+func (m Model) render() string {
+	m.scroll()
+	var lines []string
+	tasks := m.list.Tasks()
+	rows := m.rows()
+	start, end := 0, len(tasks)
+	if rows >= 0 && len(tasks) > rows {
+		start = m.top
+		end = min(start+span(start, len(tasks), rows), len(tasks))
+	}
+	if rows < 0 || rows > 0 {
+		if len(tasks) == 0 {
+			lines = append(lines, "No tasks.")
 		}
-		if t.Done {
-			box = "[x]"
+		if start > 0 && rows >= 3 {
+			lines = append(lines, fmt.Sprintf("↑ %d more", start))
 		}
-		fmt.Fprintf(&b, "%s %d  %s %s\n", marker, t.ID, box, safe(t.Text))
+		for i := start; i < end; i++ {
+			t := tasks[i]
+			marker, box := " ", "[ ]"
+			if i == m.cursor {
+				marker = ">"
+			}
+			if t.Done {
+				box = "[x]"
+			}
+			lines = append(lines, fmt.Sprintf("%s %d  %s %s", marker, t.ID, box, safe(t.Text)))
+		}
+		if end < len(tasks) && rows >= 3 {
+			lines = append(lines, fmt.Sprintf("↓ %d more", len(tasks)-end))
+		}
 	}
 	pr, hp := addPrompt, addHelp
 	if m.editing {
 		pr, hp = editPrompt, editHelp
 	}
+	var tail []string
 	if m.inputOn {
-		b.WriteString(pr + safe(string(m.input)) + "\n")
+		tail = append(tail, pr+safe(string(m.input)))
 	}
-	b.WriteString(safe(m.message) + "\n")
+	tail = append(tail, safe(m.message))
 	if m.inputOn {
-		b.WriteString(hp + "\n")
+		tail = append(tail, hp)
 	} else if m.removing {
-		b.WriteString(removeHelp + "\n")
+		tail = append(tail, removeHelp)
 	} else {
-		b.WriteString(help + "\n")
+		tail = append(tail, help)
 	}
-	return b.String()
+	if m.height > 0 && len(tail) > m.height {
+		tail = tail[len(tail)-m.height:] // too small for everything: keep the last lines
+	}
+	return strings.Join(append(lines, tail...), "\n") + "\n"
 }
 
 // isControl reports whether r is a C0 control, DEL or a C1 control.
