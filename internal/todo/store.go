@@ -21,7 +21,7 @@ func DefaultPath() (string, error) {
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
-		return "", fmt.Errorf("todo: find the config directory: %w", err)
+		return "", fmt.Errorf("find the config directory: %w", err)
 	}
 	return filepath.Join(dir, "todo", "todos.json"), nil
 }
@@ -42,21 +42,21 @@ func Load(path string) (*List, error) {
 		return &List{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("todo: read %s: %w", path, err)
+		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	var tasks []Task
 	if err := json.Unmarshal(data, &tasks); err != nil {
-		return nil, fmt.Errorf("todo: parse %s: %w", path, err)
+		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	l := &List{tasks: tasks}
 	for i, t := range tasks {
 		switch {
 		case t.ID <= 0:
-			return nil, fmt.Errorf("todo: %s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
+			return nil, fmt.Errorf("%s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
 		case i > 0 && t.ID == tasks[i-1].ID:
-			return nil, fmt.Errorf("todo: %s: task %d: duplicate ID %d: %w", path, i+1, t.ID, ErrInvalidFile)
+			return nil, fmt.Errorf("%s: task %d: duplicate ID %d: %w", path, i+1, t.ID, ErrInvalidFile)
 		case i > 0 && t.ID < tasks[i-1].ID:
-			return nil, fmt.Errorf("todo: %s: task %d: ID %d is not greater than the previous ID %d: %w", path, i+1, t.ID, tasks[i-1].ID, ErrInvalidFile)
+			return nil, fmt.Errorf("%s: task %d: ID %d is not greater than the previous ID %d: %w", path, i+1, t.ID, tasks[i-1].ID, ErrInvalidFile)
 		}
 		l.nextID = t.ID
 	}
@@ -71,7 +71,7 @@ func Load(path string) (*List, error) {
 func (l *List) Save(path string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("todo: create %s: %w", dir, err)
+		return fmt.Errorf("create %s: %w", dir, err)
 	}
 	// A missing path (or a dangling link) is not resolved: it is written as is.
 	if real, err := filepath.EvalSymlinks(path); err == nil {
@@ -84,13 +84,13 @@ func (l *List) Save(path string) error {
 	}
 	data, err := json.MarshalIndent(tasks, "", "  ")
 	if err != nil {
-		return fmt.Errorf("todo: encode: %w", err)
+		return fmt.Errorf("encode: %w", err)
 	}
 	data = append(data, '\n')
 
 	f, err := os.CreateTemp(dir, ".todos-*.tmp") // created with mode 0600
 	if err != nil {
-		return fmt.Errorf("todo: write %s: %w", path, err)
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	tmp := f.Name()
 	_, err = f.Write(data)
@@ -105,11 +105,11 @@ func (l *List) Save(path string) error {
 	}
 	if err != nil {
 		os.Remove(tmp)
-		return fmt.Errorf("todo: write %s: %w", path, err)
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	if runtime.GOOS != "windows" {
 		if err := syncDir(dir); err != nil {
-			return fmt.Errorf("todo: sync %s: %w", dir, err)
+			return fmt.Errorf("sync %s: %w", dir, err)
 		}
 	}
 	return nil

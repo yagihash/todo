@@ -8,10 +8,10 @@ import (
 )
 
 // ErrEmptyText is returned by Add when the text is empty or only white space.
-var ErrEmptyText = errors.New("todo: text is empty")
+var ErrEmptyText = errors.New("text is empty")
 
 // ErrNotFound is returned when no task has the given ID.
-var ErrNotFound = errors.New("todo: task not found")
+var ErrNotFound = errors.New("not found")
 
 // Task is one item of the list.
 type Task struct {
