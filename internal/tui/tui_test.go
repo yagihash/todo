@@ -322,12 +322,12 @@ func TestInputView(t *testing.T) {
 	m, _ := newModel(t, "buy milk")
 	m, _ = press(t, m, ch('a'))
 	m = typeText(t, m, "日本")
-	want := "> 1  [ ] buy milk\n> 日本\n\n" + inputHelp + "\n"
+	want := "> 1  [ ] buy milk\nadd> 日本\n\n" + addHelp + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, backspace, backspace, enter)
-	want = "> 1  [ ] buy milk\n> \n" + todo.ErrEmptyText.Error() + "\n" + inputHelp + "\n"
+	want = "> 1  [ ] buy milk\nadd> \n" + todo.ErrEmptyText.Error() + "\n" + addHelp + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -381,7 +381,7 @@ func TestViewSanitizesMessageAndInput(t *testing.T) {
 	m.input = []rune("p\x1b[2Jq")
 	got = m.View().Content
 	checkNoControls(t, got)
-	if !strings.Contains(got, "> p�[2Jq\n") {
+	if !strings.Contains(got, "add> p�[2Jq\n") {
 		t.Fatalf("View = %q", got)
 	}
 }
@@ -403,5 +403,127 @@ func TestViewKeepsNormalText(t *testing.T) {
 	want := "> 1  [ ] 買い物 milk, (2) \"q\" #!?\n"
 	if got := m.View().Content; !strings.HasPrefix(got, want) {
 		t.Fatalf("View = %q", got)
+	}
+}
+
+func TestEdit(t *testing.T) {
+	m, path := newModel(t, "a", "buy milk", "c")
+	m, _ = press(t, m, down, ch('e'))
+	if !m.inputOn || string(m.input) != "buy milk" {
+		t.Fatalf("inputOn = %v, input = %q", m.inputOn, string(m.input))
+	}
+	m, _ = press(t, m, backspace, backspace, backspace, backspace)
+	m = typeText(t, m, "eggs")
+	m, _ = press(t, m, enter)
+	if m.inputOn || m.cursor != 1 {
+		t.Fatalf("inputOn = %v, cursor = %d", m.inputOn, m.cursor)
+	}
+	if got := m.list.Tasks()[1].Text; got != "buy eggs" {
+		t.Fatalf("memory = %q", got)
+	}
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"a", "buy eggs", "c"}) {
+		t.Fatalf("saved = %q", got)
+	}
+}
+
+func TestEditKeepsDone(t *testing.T) {
+	m, path := newModel(t, "a")
+	m, _ = press(t, m, space, ch('e'), ch('b'), enter)
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Tasks()[0]; got.Text != "ab" || !got.Done {
+		t.Fatalf("saved = %+v", got)
+	}
+	if got := m.list.Tasks()[0]; got.Text != "ab" || !got.Done {
+		t.Fatalf("memory = %+v", got)
+	}
+}
+
+func TestEditJapanese(t *testing.T) {
+	m, path := newModel(t, "買い物")
+	m, _ = press(t, m, ch('e'), backspace)
+	m = typeText(t, m, "物と掃除")
+	_, _ = press(t, m, enter)
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"買い物と掃除"}) {
+		t.Fatalf("saved = %q", got)
+	}
+}
+
+func TestEditEscape(t *testing.T) {
+	m, path := newModel(t, "a")
+	before := m.View().Content
+	m, _ = press(t, m, ch('e'), ch('x'), esc)
+	if m.inputOn || m.editing || m.View().Content != before {
+		t.Fatalf("not restored: %q", m.View().Content)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("file was written")
+	}
+	m, _ = press(t, m, ch('a'))
+	if m.editing || len(m.input) != 0 {
+		t.Fatal("add mode inherited edit state")
+	}
+}
+
+func TestEditEmpty(t *testing.T) {
+	m, path := newModel(t, "a")
+	m, _ = press(t, m, ch('e'), backspace, space, enter)
+	if !m.inputOn || !m.editing || string(m.input) != " " {
+		t.Fatalf("inputOn = %v, input = %q", m.inputOn, string(m.input))
+	}
+	if m.message != todo.ErrEmptyText.Error() {
+		t.Fatalf("message = %q", m.message)
+	}
+	if m.list.Tasks()[0].Text != "a" {
+		t.Fatal("task changed")
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("file was written")
+	}
+}
+
+func TestEditSaveFailure(t *testing.T) {
+	m, _ := newModel(t, "a", "b")
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.path = filepath.Join(file, "todo.json")
+	m, _ = press(t, m, down, ch('e'), ch('x'), enter)
+	if m.inputOn || m.editing || m.message == "" {
+		t.Fatalf("inputOn = %v, message = %q", m.inputOn, m.message)
+	}
+	if got := m.list.Tasks(); got[1].Text != "b" {
+		t.Fatalf("tasks = %+v", got)
+	}
+	if m.cursor != 1 {
+		t.Fatalf("cursor = %d", m.cursor)
+	}
+}
+
+func TestEditOnEmptyList(t *testing.T) {
+	m, path := newModel(t)
+	m, cmd := press(t, m, ch('e'))
+	if cmd != nil || m.inputOn {
+		t.Fatal("edit mode on an empty list")
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("file was written")
+	}
+}
+
+func TestEditView(t *testing.T) {
+	m, _ := newModel(t, "buy milk", "買い物")
+	m, _ = press(t, m, down, ch('e'))
+	want := "  1  [ ] buy milk\n> 2  [ ] 買い物\nedit> 買い物\n\n" + editHelp + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+	m, _ = press(t, m, backspace, backspace, backspace, enter)
+	want = "  1  [ ] buy milk\n> 2  [ ] 買い物\nedit> \n" + todo.ErrEmptyText.Error() + "\n" + editHelp + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
 	}
 }

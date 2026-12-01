@@ -11,9 +11,11 @@ import (
 )
 
 const (
-	help      = "j/k or up/down: move  space/enter: toggle  a: add  q: quit"
-	inputHelp = "enter: add  esc: cancel"
-	prompt    = "> "
+	help       = "j/k or up/down: move  space/enter: toggle  a: add  e: edit  q: quit"
+	addHelp    = "enter: add  esc: cancel"
+	editHelp   = "enter: save  esc: cancel"
+	addPrompt  = "add> "
+	editPrompt = "edit> "
 )
 
 // Model is the state of the TUI. It implements tea.Model.
@@ -24,6 +26,8 @@ type Model struct {
 	message string
 	input   []rune // the text typed so far, in input mode
 	inputOn bool   // keys go to the input line, not to the list
+	editing bool   // input mode edits the task editID; otherwise it adds one
+	editID  int
 }
 
 var _ tea.Model = Model{}
@@ -70,8 +74,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toggle()
 		}
 	case "a":
-		m.inputOn = true
+		m.inputOn, m.editing = true, false
 		m.input = nil
+	case "e":
+		if n > 0 {
+			t := m.list.Tasks()[m.cursor]
+			m.inputOn, m.editing, m.editID = true, true, t.ID
+			m.input = dropControls(t.Text)
+		}
 	}
 	return m, nil
 }
@@ -82,7 +92,7 @@ func (m Model) updateInput(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+c":
 		return m, tea.Quit
 	case "esc":
-		m.inputOn = false
+		m.inputOn, m.editing = false, false
 		m.input = nil
 	case "enter":
 		m.confirm()
@@ -96,28 +106,49 @@ func (m Model) updateInput(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// confirm adds the typed text as a task and saves. An empty text is refused
-// and the input mode stays on. If saving fails, the list is made equal to the
-// file again, the error is put on the message line and the input mode ends.
+// confirm adds the typed text as a task, or changes the task being edited,
+// and saves. An empty text is refused and the input mode stays on. If saving
+// fails, the list is made equal to the file again, the error is put on the
+// message line and the input mode ends.
 func (m *Model) confirm() {
-	t, err := m.list.Add(string(m.input))
+	var (
+		t    todo.Task
+		old  todo.Task
+		err  error
+		undo func() error
+	)
+	editing := m.editing
+	if editing {
+		for _, k := range m.list.Tasks() {
+			if k.ID == m.editID {
+				old = k
+			}
+		}
+		t, err = m.list.Edit(m.editID, string(m.input))
+		undo = func() error { _, e := m.list.Edit(old.ID, old.Text); return e }
+	} else {
+		t, err = m.list.Add(string(m.input))
+		undo = func() error { _, e := m.list.Remove(t.ID); return e }
+	}
 	if err != nil {
 		m.message = err.Error()
 		return
 	}
-	m.inputOn = false
+	m.inputOn, m.editing = false, false
 	m.input = nil
 	if err := m.list.Save(m.path); err != nil {
 		if l, lerr := todo.Load(m.path); lerr == nil {
 			m.list = l
-		} else if _, rerr := m.list.Remove(t.ID); rerr != nil {
-			err = fmt.Errorf("%w (undo: %v)", err, rerr)
+		} else if uerr := undo(); uerr != nil {
+			err = fmt.Errorf("%w (undo: %v)", err, uerr)
 		}
 		m.cursor = min(m.cursor, max(len(m.list.Tasks())-1, 0))
 		m.message = err.Error()
 		return
 	}
-	m.cursor = len(m.list.Tasks()) - 1
+	if !editing {
+		m.cursor = len(m.list.Tasks()) - 1
+	}
 }
 
 // toggle flips the done state of the task under the cursor and saves. If
@@ -157,12 +188,16 @@ func (m Model) render() string {
 		}
 		fmt.Fprintf(&b, "%s %d  %s %s\n", marker, t.ID, box, safe(t.Text))
 	}
+	pr, hp := addPrompt, addHelp
+	if m.editing {
+		pr, hp = editPrompt, editHelp
+	}
 	if m.inputOn {
-		b.WriteString(prompt + safe(string(m.input)) + "\n")
+		b.WriteString(pr + safe(string(m.input)) + "\n")
 	}
 	b.WriteString(safe(m.message) + "\n")
 	if m.inputOn {
-		b.WriteString(inputHelp + "\n")
+		b.WriteString(hp + "\n")
 	} else {
 		b.WriteString(help + "\n")
 	}
