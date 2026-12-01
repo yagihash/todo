@@ -99,15 +99,12 @@ func add(args []string, stdout, stderr io.Writer, path string) int {
 	if len(args) == 0 {
 		return fail(stderr, fmt.Errorf("add: missing text"))
 	}
-	l, err := todo.Load(path)
+	var t todo.Task
+	err := todo.Update(path, func(l *todo.List) (err error) {
+		t, err = l.Add(strings.Join(args, " "))
+		return err
+	})
 	if err != nil {
-		return fail(stderr, err)
-	}
-	t, err := l.Add(strings.Join(args, " "))
-	if err != nil {
-		return fail(stderr, err)
-	}
-	if err := l.Save(path); err != nil {
 		return fail(stderr, err)
 	}
 	fmt.Fprintln(stdout, format(t))
@@ -175,21 +172,15 @@ func done(args []string, stdout, stderr io.Writer, path string) int {
 	if err != nil {
 		return fail(stderr, fmt.Errorf("done: invalid ID %q", args[0]))
 	}
-	l, err := todo.Load(path)
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		t, err = l.SetDone(id, true)
+		return err
+	})
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if err := l.Done(id); err != nil {
-		return fail(stderr, err)
-	}
-	if err := l.Save(path); err != nil {
-		return fail(stderr, err)
-	}
-	for _, t := range l.Tasks() {
-		if t.ID == id {
-			fmt.Fprintln(stdout, format(t))
-		}
-	}
+	fmt.Fprintln(stdout, format(t))
 	return 0
 }
 
@@ -201,15 +192,12 @@ func remove(args []string, stdout, stderr io.Writer, path string) int {
 	if err != nil {
 		return fail(stderr, fmt.Errorf("remove: invalid ID %q", args[0]))
 	}
-	l, err := todo.Load(path)
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		t, err = l.Remove(id)
+		return err
+	})
 	if err != nil {
-		return fail(stderr, err)
-	}
-	t, err := l.Remove(id)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	if err := l.Save(path); err != nil {
 		return fail(stderr, err)
 	}
 	fmt.Fprintln(stdout, format(t))
@@ -224,15 +212,12 @@ func edit(args []string, stdout, stderr io.Writer, path string) int {
 	if err != nil {
 		return fail(stderr, fmt.Errorf("edit: invalid ID %q", args[0]))
 	}
-	l, err := todo.Load(path)
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		t, err = l.Edit(id, strings.Join(args[1:], " "))
+		return err
+	})
 	if err != nil {
-		return fail(stderr, err)
-	}
-	t, err := l.Edit(id, strings.Join(args[1:], " "))
-	if err != nil {
-		return fail(stderr, err)
-	}
-	if err := l.Save(path); err != nil {
 		return fail(stderr, err)
 	}
 	fmt.Fprintln(stdout, format(t))

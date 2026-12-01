@@ -91,6 +91,17 @@ a removed task is never given to a new one, also across runs. A file in the old
 format (a plain array of tasks) is still read and is upgraded the next time the
 list is saved.
 
+## Several processes at once
+
+Several `todo` processes may be used at the same time, for example `todo add`
+in two terminals while `todo tui` is open. `add`, `done`, `remove` and `edit`
+take a lock on a file next to the list (`todos.json.lock`) for their whole
+read, change and save, so no update is lost. `todo list` does not wait for the
+lock and never sees a half-written file. If the lock is not free after 5
+seconds, the command prints an error and exits with 1, and the list is not
+changed. On Windows the lock does nothing, so there simultaneous changes may
+still be lost.
+
 ## Development
 
 ```sh
