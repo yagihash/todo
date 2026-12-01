@@ -45,11 +45,14 @@ jobs:
               - 'ghalint.yml'
               - '.github/ghalint.yaml'
               - '.github/ghalint.yml'
-            # go: Go のソースとモジュールだけ。ci.yml や .octocov.yml は含めない（go.mod が無いうちは setup-go が失敗する）。
+            # go: Go のソースとモジュールファイルに加えて、それらの検査方法を定義するファイル（ci.yml と .octocov.yml）。
+            # これらが変わったときも go ジョブを走らせて、変更が通ることを確かめる。
             go:
               - '**/*.go'
               - 'go.mod'
               - 'go.sum'
+              - '.github/workflows/ci.yml'
+              - '.octocov.yml'
 
   check-actions-security:
     needs: changes
@@ -69,7 +72,7 @@ jobs:
 
       - uses: yagihash/actions/check-actions-security@9f208d1c7c8bdccc9fb897307a18b15375ee5000 # v0.2.0
 
-  # Lint (gofmt, go mod tidy, go vet), then go test with the race detector, and octocov: on a pull request it comments the
+  # Lint (gofmt, go mod tidy, go vet, staticcheck), then go test with the race detector, and octocov: on a pull request it comments the
   # coverage, code-to-test ratio and test time against main; on main it stores the report as an Actions artifact for that
   # comparison (.octocov.yml). Lint and test are one job, so the modules are downloaded once.
   go:
@@ -111,6 +114,9 @@ jobs:
 
       - name: Vet
         run: go vet ./...
+
+      - name: Staticcheck
+        run: go tool staticcheck ./...
 
       # CI checks the tests that listen on local ports, which cannot run in the agents' sandbox.
       - name: Test
