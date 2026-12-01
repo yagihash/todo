@@ -8,7 +8,10 @@ import (
 	"strconv"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/yagihash/todo/internal/todo"
+	"github.com/yagihash/todo/internal/tui"
 )
 
 const usage = `usage: todo <command> [arguments]
@@ -19,7 +22,15 @@ commands:
   done ID          mark a task as done
   remove ID        remove a task
   edit ID TEXT...  change the text of a task
+  tui              browse and tick off tasks in the terminal
 `
+
+// runTUI runs the terminal UI for the list until the user quits. Tests replace
+// it so that no terminal is needed.
+var runTUI = func(l *todo.List, path string) error {
+	_, err := tea.NewProgram(tui.New(l, path)).Run()
+	return err
+}
 
 func main() {
 	path, err := todo.DefaultPath()
@@ -48,6 +59,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return remove(args[1:], stdout, stderr, path)
 	case "edit":
 		return edit(args[1:], stdout, stderr, path)
+	case "tui":
+		return tuiCmd(args[1:], stderr, path)
 	default:
 		fmt.Fprintf(stderr, "todo: unknown command %q\n", args[0])
 		return 1
@@ -166,5 +179,19 @@ func edit(args []string, stdout, stderr io.Writer, path string) int {
 		return fail(stderr, err)
 	}
 	fmt.Fprintln(stdout, format(t))
+	return 0
+}
+
+func tuiCmd(args []string, stderr io.Writer, path string) int {
+	if len(args) != 0 {
+		return fail(stderr, fmt.Errorf("tui: unexpected argument %q", args[0]))
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if err := runTUI(l, path); err != nil {
+		return fail(stderr, err)
+	}
 	return 0
 }
