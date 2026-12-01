@@ -34,12 +34,17 @@ var runTUI = func(l *todo.List, path string) error {
 }
 
 func main() {
-	path, err := todo.DefaultPath()
+	os.Exit(start(os.Args[1:], os.Stdout, os.Stderr, todo.DefaultPath))
+}
+
+// start finds the path of the list with defaultPath and runs the command
+// against it. An error of defaultPath is printed like any other error.
+func start(args []string, stdout, stderr io.Writer, defaultPath func() (string, error)) int {
+	path, err := defaultPath()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "todo:", err)
-		os.Exit(1)
+		return fail(stderr, err)
 	}
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, path))
+	return run(args, stdout, stderr, path)
 }
 
 // run executes one command against the list stored at path and returns the
