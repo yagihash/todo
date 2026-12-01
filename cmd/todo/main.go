@@ -68,12 +68,26 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 	}
 }
 
-func format(t todo.Task) string {
+func format(t todo.Task) string { return formatWidth(t, 0) }
+
+// formatWidth formats a task with its ID right-aligned to width.
+func formatWidth(t todo.Task, width int) string {
 	mark := " "
 	if t.Done {
 		mark = "x"
 	}
-	return fmt.Sprintf("%d  [%s] %s", t.ID, mark, t.Text)
+	return fmt.Sprintf("%*d  [%s] %s", width, t.ID, mark, t.Text)
+}
+
+// idWidth returns the number of digits of the largest ID in tasks.
+func idWidth(tasks []todo.Task) int {
+	w := 0
+	for _, t := range tasks {
+		if n := len(strconv.Itoa(t.ID)); n > w {
+			w = n
+		}
+	}
+	return w
 }
 
 func fail(stderr io.Writer, err error) int {
@@ -123,16 +137,22 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 	}
 	tasks := l.Tasks()
 	if open || doneOnly {
+		var shown []todo.Task
 		for _, t := range tasks {
 			if t.Done == doneOnly {
-				fmt.Fprintln(stdout, format(t))
+				shown = append(shown, t)
 			}
+		}
+		w := idWidth(shown)
+		for _, t := range shown {
+			fmt.Fprintln(stdout, formatWidth(t, w))
 		}
 		return 0
 	}
 	n := 0
+	w := idWidth(tasks)
 	for _, t := range tasks {
-		fmt.Fprintln(stdout, format(t))
+		fmt.Fprintln(stdout, formatWidth(t, w))
 		if t.Done {
 			n++
 		}
