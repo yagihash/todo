@@ -39,15 +39,19 @@ func TestWorkflow(t *testing.T) {
 
 func TestListSummary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "todos.json")
-	runCmd(t, path, "add", "a")
-	_, out, _ := runCmd(t, path, "list")
-	if want := "1  [ ] a\n1 task, 0 done\n"; out != want {
-		t.Fatalf("out=%q want %q", out, want)
+	if code, _, errs := runCmd(t, path, "add", "a"); code != 0 {
+		t.Fatalf("add: code=%d stderr=%q", code, errs)
 	}
-	runCmd(t, path, "done", "1")
-	_, out, _ = runCmd(t, path, "list")
-	if want := "1  [x] a\n1 task, 1 done\n"; out != want {
-		t.Fatalf("out=%q want %q", out, want)
+	code, out, _ := runCmd(t, path, "list")
+	if want := "1  [ ] a\n1 task, 0 done\n"; code != 0 || out != want {
+		t.Fatalf("list: code=%d out=%q want %q", code, out, want)
+	}
+	if code, _, errs := runCmd(t, path, "done", "1"); code != 0 {
+		t.Fatalf("done: code=%d stderr=%q", code, errs)
+	}
+	code, out, _ = runCmd(t, path, "list")
+	if want := "1  [x] a\n1 task, 1 done\n"; code != 0 || out != want {
+		t.Fatalf("list: code=%d out=%q want %q", code, out, want)
 	}
 }
 
