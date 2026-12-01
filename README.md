@@ -15,6 +15,7 @@ Or run it directly: `go run ./cmd/todo list`.
 
 - `todo add TEXT...` adds a task and prints it.
 - `todo list` prints all tasks in ID order, then a summary line such as `3 tasks, 1 done` (nothing at all when there are no tasks).
+  `todo list --open` prints only the tasks that are not done and `todo list --done` only the done ones, in the same order and without the summary line; nothing is printed when none match. The two flags cannot be combined.
 - `todo done ID` marks a task as done and prints it.
 - `todo remove ID` removes a task and prints it.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
@@ -40,6 +41,14 @@ $ todo remove 1
 $ todo list
 2  [ ] walk the dog
 1 task, 0 done
+```
+
+```console
+$ todo list --open
+2  [ ] walk the dog
+$ todo list --done
+$ todo list --open --done
+todo: list: --open and --done cannot be used together
 ```
 
 Errors go to standard error with exit code 1. `todo` with no arguments prints the usage and exits with 2.
