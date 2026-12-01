@@ -178,6 +178,7 @@ func TestSaveErrors(t *testing.T) {
 		}
 	}
 	setup := func(t *testing.T) string {
+		t.Helper()
 		dir := t.TempDir()
 		path := filepath.Join(dir, "todos.json")
 		if code, _, _ := runCmd(t, path, "add", "x"); code != 0 {
