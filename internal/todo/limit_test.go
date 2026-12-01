@@ -38,12 +38,12 @@ func TestLoadLimit(t *testing.T) {
 		name, content string
 		ok            bool
 	}{
-		{"next_id at the limit", fmt.Sprintf(`{"next_id": %d, "tasks": []}`, MaxID+1), true},
-		{"next_id over the limit", fmt.Sprintf(`{"next_id": %d, "tasks": []}`, MaxID+2), false},
-		{"task ID at the limit", fmt.Sprintf(`{"next_id": %d, "tasks": [{"id": %d, "text": "a"}]}`, MaxID+1, MaxID), true},
-		{"task ID over the limit", fmt.Sprintf(`{"next_id": %d, "tasks": [{"id": %d, "text": "a"}]}`, MaxID+2, MaxID+1), false},
+		{"next_id at the limit", fmt.Sprintf(`{"next_id": %d, "tasks": []}`, int64(MaxID)+1), true},
+		{"next_id over the limit", fmt.Sprintf(`{"next_id": %d, "tasks": []}`, int64(MaxID)+2), false},
+		{"task ID at the limit", fmt.Sprintf(`{"next_id": %d, "tasks": [{"id": %d, "text": "a"}]}`, int64(MaxID)+1, MaxID), true},
+		{"task ID over the limit", fmt.Sprintf(`{"next_id": %d, "tasks": [{"id": %d, "text": "a"}]}`, int64(MaxID)+2, int64(MaxID)+1), false},
 		{"old format at the limit", fmt.Sprintf(`[{"id": %d, "text": "a"}]`, MaxID), true},
-		{"old format over the limit", fmt.Sprintf(`[{"id": %d, "text": "a"}]`, MaxID+1), false},
+		{"old format over the limit", fmt.Sprintf(`[{"id": %d, "text": "a"}]`, int64(MaxID)+1), false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
