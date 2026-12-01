@@ -889,3 +889,37 @@ func TestLockedKeepsScreen(t *testing.T) {
 		return nil
 	})
 }
+
+func TestInputDropsBidiAndInvisible(t *testing.T) {
+	bad := "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u061c\u200b\u200c\u200d\u2060\ufeff\u00ad\u034f\u180e\u2061\U000e0020"
+	for _, tc := range []struct {
+		name  string
+		paste bool
+	}{{"paste", true}, {"typed", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, path := newModel(t)
+			m, _ = press(t, m, ch('a'))
+			var msg tea.Msg = tea.KeyPressMsg{Code: 'b', Text: "b" + bad + "c"}
+			if tc.paste {
+				msg = tea.PasteMsg{Content: "b" + bad + "c"}
+			}
+			next, _ := m.Update(msg)
+			_, _ = press(t, next.(Model), enter)
+			if got := loadTexts(t, path); !slices.Equal(got, []string{"bc"}) {
+				t.Fatalf("saved = %q", got)
+			}
+		})
+	}
+}
+
+func TestInputKeepsEmojiJoinerAndJapanese(t *testing.T) {
+	const text = "買い物 👨‍👩‍👧 milk"
+	m, path := newModel(t)
+	m, _ = press(t, m, ch('a'))
+	next, _ := m.Update(tea.PasteMsg{Content: text})
+	_, _ = press(t, next.(Model), enter)
+	if got := loadTexts(t, path); !slices.Equal(got, []string{text}) {
+		t.Fatalf("saved = %q", got)
+
+	}
+}
