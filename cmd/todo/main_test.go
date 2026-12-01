@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -356,5 +357,36 @@ func TestListFilters(t *testing.T) {
 	runCmd(t, empty, "add", "x")
 	if code, out, _ := runCmd(t, empty, "list", "--done"); code != 0 || out != "" {
 		t.Errorf("no match: code=%d out=%q", code, out)
+	}
+}
+
+func TestListAlignsIDs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for i := 1; i <= 10; i++ {
+		runCmd(t, path, "add", "t")
+	}
+	runCmd(t, path, "done", "10")
+	_, out, _ := runCmd(t, path, "list")
+	want := ""
+	for i := 1; i <= 9; i++ {
+		want += fmt.Sprintf(" %d  [ ] t\n", i)
+	}
+	want += "10  [x] t\n10 tasks, 1 done\n"
+	if out != want {
+		t.Errorf("list = %q want %q", out, want)
+	}
+	// Width follows the IDs that are printed.
+	if _, out, _ = runCmd(t, path, "list", "--open"); !strings.HasPrefix(out, "1  [ ] t\n") {
+		t.Errorf("list --open = %q", out)
+	}
+	if _, out, _ = runCmd(t, path, "list", "--done"); out != "10  [x] t\n" {
+		t.Errorf("list --done = %q", out)
+	}
+	runCmd(t, path, "remove", "10")
+	if _, out, _ = runCmd(t, path, "list", "--done"); out != "" {
+		t.Errorf("list --done = %q", out)
+	}
+	if _, out, _ = runCmd(t, path, "done", "9"); out != "9  [x] t\n" {
+		t.Errorf("done = %q", out)
 	}
 }
