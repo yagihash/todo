@@ -25,9 +25,16 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "todo", "todos.json"), nil
 }
 
+// ErrInvalidFile is wrapped by the error Load returns when the file is valid
+// JSON but its tasks break the rules: IDs are positive, unique and increasing.
+var ErrInvalidFile = errors.New("invalid todo file")
+
 // Load reads the list from the JSON file at path. A missing file is an empty
-// list. A file that is not valid JSON is an error that names the file. New
-// tasks get IDs after the largest one in the file.
+// list. A file that is not valid JSON is an error that names the file. A file
+// whose task IDs are not positive, unique and in increasing order is an error
+// (wrapping ErrInvalidFile) that names the file and the task; it is never
+// repaired. Gaps in the IDs are fine. New tasks get IDs after the largest one
+// in the file.
 func Load(path string) (*List, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -41,8 +48,16 @@ func Load(path string) (*List, error) {
 		return nil, fmt.Errorf("todo: parse %s: %w", path, err)
 	}
 	l := &List{tasks: tasks}
-	for _, t := range tasks {
-		l.nextID = max(l.nextID, t.ID)
+	for i, t := range tasks {
+		switch {
+		case t.ID <= 0:
+			return nil, fmt.Errorf("todo: %s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
+		case i > 0 && t.ID == tasks[i-1].ID:
+			return nil, fmt.Errorf("todo: %s: task %d: duplicate ID %d: %w", path, i+1, t.ID, ErrInvalidFile)
+		case i > 0 && t.ID < tasks[i-1].ID:
+			return nil, fmt.Errorf("todo: %s: task %d: ID %d is not greater than the previous ID %d: %w", path, i+1, t.ID, tasks[i-1].ID, ErrInvalidFile)
+		}
+		l.nextID = t.ID
 	}
 	return l, nil
 }

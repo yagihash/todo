@@ -1,6 +1,7 @@
 package todo
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -128,4 +129,49 @@ func TestDefaultPath(t *testing.T) {
 			t.Errorf("DefaultPath() = %q, want %q", got, want)
 		}
 	})
+}
+
+func TestLoadChecksIDs(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+		want string // substring of the error; empty means valid
+	}{
+		{"zero", `[{"id":0,"text":"a","done":false}]`, "task 1"},
+		{"negative", `[{"id":1,"text":"a","done":false},{"id":-3,"text":"b","done":false}]`, "task 2"},
+		{"duplicate", `[{"id":1,"text":"a","done":false},{"id":1,"text":"b","done":false}]`, "duplicate ID 1"},
+		{"duplicate apart", `[{"id":1,"text":"a","done":false},{"id":2,"text":"b","done":false},{"id":1,"text":"c","done":false}]`, "task 3"},
+		{"decreasing", `[{"id":3,"text":"a","done":false},{"id":2,"text":"b","done":false}]`, "task 2"},
+		{"gaps", `[{"id":2,"text":"a","done":false},{"id":5,"text":"b","done":true},{"id":9,"text":"c","done":false}]`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "todos.json")
+			if err := os.WriteFile(path, []byte(tt.data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			l, err := Load(path)
+			if tt.want == "" {
+				if err != nil {
+					t.Fatalf("Load error = %v, want none", err)
+				}
+				if len(l.Tasks()) != 3 {
+					t.Errorf("Tasks() = %+v, want 3 tasks", l.Tasks())
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("Load = %+v, want an error", l.Tasks())
+			}
+			if l != nil {
+				t.Errorf("Load returned a list with an error")
+			}
+			if !errors.Is(err, ErrInvalidFile) {
+				t.Errorf("error %v does not wrap ErrInvalidFile", err)
+			}
+			if !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error = %q, want it to name %s and contain %q", err, path, tt.want)
+			}
+		})
+	}
 }
