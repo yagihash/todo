@@ -100,7 +100,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if n > 0 {
 			t := m.list.Tasks()[m.cursor]
 			m.removing, m.removeID = true, t.ID
-			m.message = fmt.Sprintf("remove %d %q? y to confirm", t.ID, safe(t.Text))
+			m.message = fmt.Sprintf("remove %d %q? y to confirm", t.ID, todo.Safe(t.Text))
 		}
 	case "e":
 		if n > 0 {
@@ -317,7 +317,7 @@ func (m Model) render() string {
 			if t.Done {
 				box = "[x]"
 			}
-			lines = append(lines, fmt.Sprintf("%s %d  %s %s", marker, t.ID, box, safe(t.Text)))
+			lines = append(lines, fmt.Sprintf("%s %d  %s %s", marker, t.ID, box, todo.Safe(t.Text)))
 		}
 		if end < len(tasks) && rows >= 3 {
 			lines = append(lines, fmt.Sprintf("↓ %d more", len(tasks)-end))
@@ -329,9 +329,9 @@ func (m Model) render() string {
 	}
 	var tail []string
 	if m.inputOn {
-		tail = append(tail, pr+safe(string(m.input)))
+		tail = append(tail, pr+todo.Safe(string(m.input)))
 	}
-	tail = append(tail, safe(m.message))
+	tail = append(tail, todo.Safe(m.message))
 	if m.inputOn {
 		tail = append(tail, hp)
 	} else if m.removing {
@@ -345,27 +345,11 @@ func (m Model) render() string {
 	return strings.Join(append(lines, tail...), "\n") + "\n"
 }
 
-// isControl reports whether r is a C0 control, DEL or a C1 control.
-func isControl(r rune) bool {
-	return r < 0x20 || (r >= 0x7f && r <= 0x9f)
-}
-
-// safe returns s with each control character replaced by U+FFFD, so that
-// nothing drawn can act on the terminal. s itself is not changed.
-func safe(s string) string {
-	return strings.Map(func(r rune) rune {
-		if isControl(r) {
-			return '\uFFFD'
-		}
-		return r
-	}, s)
-}
-
 // dropControls returns the runes of s without the control characters.
 func dropControls(s string) []rune {
 	var out []rune
 	for _, r := range s {
-		if !isControl(r) {
+		if !todo.IsControl(r) {
 			out = append(out, r)
 		}
 	}

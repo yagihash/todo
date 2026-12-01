@@ -72,11 +72,11 @@ func format(t todo.Task) string {
 	if t.Done {
 		mark = "x"
 	}
-	return fmt.Sprintf("%d  [%s] %s", t.ID, mark, t.Text)
+	return fmt.Sprintf("%d  [%s] %s", t.ID, mark, todo.Safe(t.Text))
 }
 
 func fail(stderr io.Writer, err error) int {
-	fmt.Fprintln(stderr, "todo:", err)
+	fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
 	return 1
 }
 
