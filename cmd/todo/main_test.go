@@ -31,8 +31,22 @@ func TestWorkflow(t *testing.T) {
 		t.Fatalf("done: code=%d out=%q", code, out)
 	}
 	code, out, _ := runCmd(t, path, "list")
-	if want := "1  [x] buy milk\n2  [ ] walk dog\n"; code != 0 || out != want {
+	if want := "1  [x] buy milk\n2  [ ] walk dog\n2 tasks, 1 done\n"; code != 0 || out != want {
 		t.Fatalf("list: code=%d out=%q want %q", code, out, want)
+	}
+}
+
+func TestListSummary(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "a")
+	_, out, _ := runCmd(t, path, "list")
+	if want := "1  [ ] a\n1 task, 0 done\n"; out != want {
+		t.Fatalf("out=%q want %q", out, want)
+	}
+	runCmd(t, path, "done", "1")
+	_, out, _ = runCmd(t, path, "list")
+	if want := "1  [x] a\n1 task, 1 done\n"; out != want {
+		t.Fatalf("out=%q want %q", out, want)
 	}
 }
 
@@ -50,7 +64,7 @@ func TestRemoveAndEdit(t *testing.T) {
 		t.Fatalf("remove: code=%d out=%q", code, out)
 	}
 	code, out, _ := runCmd(t, path, "list")
-	if want := "1  [x] buy oat milk\n3  [ ] read\n"; code != 0 || out != want {
+	if want := "1  [x] buy oat milk\n3  [ ] read\n2 tasks, 1 done\n"; code != 0 || out != want {
 		t.Fatalf("list: code=%d out=%q want %q", code, out, want)
 	}
 }
