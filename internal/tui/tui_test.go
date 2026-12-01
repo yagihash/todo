@@ -472,6 +472,39 @@ func TestEditEscape(t *testing.T) {
 	}
 }
 
+func TestEditDroppedControls(t *testing.T) {
+	m, path := newModel(t, "a", "x\x1b[31m\ty")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ = press(t, m, down, ch('e'))
+	if m.message != droppedMessage || string(m.input) != "x[31my" {
+		t.Fatalf("message = %q, input = %q", m.message, string(m.input))
+	}
+	want := "  1  [ ] a\n> 2  [ ] x\uFFFD[31m\uFFFDy\nedit> x[31my\n" + droppedMessage + "\n" + editHelp + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+	c, _ := press(t, m, esc)
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != string(before) || c.list.Tasks()[1].Text != "x\x1b[31m\ty" {
+		t.Fatalf("changed by esc: %q (%v)", after, err)
+	}
+	_, _ = press(t, m, enter)
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"a", "x[31my"}) {
+		t.Fatalf("saved = %q", got)
+	}
+}
+
+func TestEditNoMessageForNormalText(t *testing.T) {
+	m, _ := newModel(t, "買い物 👨‍👩‍👧")
+	m, _ = press(t, m, ch('e'))
+	if m.message != "" {
+		t.Fatalf("message = %q", m.message)
+	}
+}
+
 func TestEditEmpty(t *testing.T) {
 	m, path := newModel(t, "a")
 	m, _ = press(t, m, ch('e'), backspace, space, enter)
