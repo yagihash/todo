@@ -394,3 +394,28 @@ func TestListAlignsIDs(t *testing.T) {
 		t.Errorf("done = %q", out)
 	}
 }
+
+func TestStartDefaultPathError(t *testing.T) {
+	var out, errb bytes.Buffer
+	defaultPath := func() (string, error) {
+		return "", fmt.Errorf("cannot find config dir\x1b[31m\nsecond line")
+	}
+	code := start([]string{"list"}, &out, &errb, defaultPath)
+	if code != 1 || out.String() != "" {
+		t.Fatalf("code=%d out=%q", code, out.String())
+	}
+	got := errb.String()
+	if !strings.HasPrefix(got, "todo: cannot find config dir") || strings.Count(got, "\n") != 1 ||
+		strings.Count(got, "todo:") != 1 || strings.Contains(got, "\x1b") {
+		t.Errorf("stderr = %q", got)
+	}
+}
+
+func TestStartRunsCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	var out, errb bytes.Buffer
+	code := start([]string{"add", "x"}, &out, &errb, func() (string, error) { return path, nil })
+	if code != 0 || out.String() != "1  [ ] x\n" {
+		t.Fatalf("code=%d out=%q err=%q", code, out.String(), errb.String())
+	}
+}

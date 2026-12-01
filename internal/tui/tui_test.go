@@ -784,7 +784,7 @@ func TestScrollRemoveShrinks(t *testing.T) {
 }
 
 func TestInputDropsBidiAndInvisible(t *testing.T) {
-	bad := "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u061c\u200b\u200c\u200d\u2060\ufeff"
+	bad := "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u061c\u200b\u200c\u200d\u2060\ufeff\u00ad\u034f\u180e\u2061\U000e0020"
 	for _, tc := range []struct {
 		name  string
 		paste bool
