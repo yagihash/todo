@@ -11,23 +11,26 @@ import (
 )
 
 const (
-	help       = "j/k or up/down: move  space/enter: toggle  a: add  e: edit  q: quit"
+	help       = "j/k or up/down: move  space/enter: toggle  a: add  e: edit  d: remove  q: quit"
 	addHelp    = "enter: add  esc: cancel"
 	editHelp   = "enter: save  esc: cancel"
+	removeHelp = "y: remove  any other key: cancel"
 	addPrompt  = "add> "
 	editPrompt = "edit> "
 )
 
 // Model is the state of the TUI. It implements tea.Model.
 type Model struct {
-	list    *todo.List
-	path    string
-	cursor  int
-	message string
-	input   []rune // the text typed so far, in input mode
-	inputOn bool   // keys go to the input line, not to the list
-	editing bool   // input mode edits the task editID; otherwise it adds one
-	editID  int
+	list     *todo.List
+	path     string
+	cursor   int
+	message  string
+	input    []rune // the text typed so far, in input mode
+	inputOn  bool   // keys go to the input line, not to the list
+	editing  bool   // input mode edits the task editID; otherwise it adds one
+	editID   int
+	removeID int  // the task asked to be removed, when removing is true
+	removing bool // the next key answers "remove ...?"
 }
 
 var _ tea.Model = Model{}
@@ -57,6 +60,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.inputOn {
 		return m.updateInput(key)
 	}
+	if m.removing {
+		return m.updateRemove(key)
+	}
 	n := len(m.list.Tasks())
 	switch key.Keystroke() {
 	case "q", "ctrl+c":
@@ -76,6 +82,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "a":
 		m.inputOn, m.editing = true, false
 		m.input = nil
+	case "d":
+		if n > 0 {
+			t := m.list.Tasks()[m.cursor]
+			m.removing, m.removeID = true, t.ID
+			m.message = fmt.Sprintf("remove %d %q? y to confirm", t.ID, safe(t.Text))
+		}
 	case "e":
 		if n > 0 {
 			t := m.list.Tasks()[m.cursor]
@@ -84,6 +96,44 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// updateRemove handles the key that answers the confirmation: y removes the
+// task, any other key cancels (ctrl+c quits).
+func (m Model) updateRemove(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch key.Keystroke() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "y":
+		m.remove()
+	default:
+		m.removing = false
+	}
+	return m, nil
+}
+
+// remove removes the task asked for and saves. If saving fails, the list is
+// made equal to the file again, the error is put on the message line and the
+// confirmation stays.
+func (m *Model) remove() {
+	snap := m.list.Clone()
+	if _, err := m.list.Remove(m.removeID); err != nil {
+		m.removing = false
+		m.message = err.Error()
+		return
+	}
+	if err := m.list.Save(m.path); err != nil {
+		if l, lerr := todo.Load(m.path); lerr == nil {
+			m.list = l
+		} else {
+			m.list = snap
+		}
+		m.cursor = min(m.cursor, max(len(m.list.Tasks())-1, 0))
+		m.message = err.Error()
+		return
+	}
+	m.removing = false
+	m.cursor = min(m.cursor, max(len(m.list.Tasks())-1, 0))
 }
 
 // updateInput handles a key in input mode.
@@ -198,6 +248,8 @@ func (m Model) render() string {
 	b.WriteString(safe(m.message) + "\n")
 	if m.inputOn {
 		b.WriteString(hp + "\n")
+	} else if m.removing {
+		b.WriteString(removeHelp + "\n")
 	} else {
 		b.WriteString(help + "\n")
 	}

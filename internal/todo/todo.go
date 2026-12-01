@@ -41,6 +41,12 @@ func (l *List) Add(text string) (Task, error) {
 	return t, nil
 }
 
+// Clone returns a copy of the list that shares nothing with it, next ID
+// included.
+func (l *List) Clone() *List {
+	return &List{tasks: append([]Task(nil), l.tasks...), nextID: l.nextID}
+}
+
 // Tasks returns a copy of the tasks in ID order.
 func (l *List) Tasks() []Task {
 	return append([]Task(nil), l.tasks...)
