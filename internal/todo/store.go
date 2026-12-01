@@ -119,6 +119,9 @@ func checkTasks(path string, tasks []Task) (int, error) {
 	maxID := 0
 	first := make(map[int]int, len(tasks)) // ID -> number of the first task with it
 	for i, t := range tasks {
+		if t.ID > MaxID {
+			return 0, fmt.Errorf("%s: task %d (ID %d): ID is larger than the limit %d: %w", path, i+1, t.ID, MaxID, ErrInvalidFile)
+		}
 		if t.ID <= 0 {
 			return 0, fmt.Errorf("%s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
 		}
@@ -136,6 +139,9 @@ func checkTasks(path string, tasks []Task) (int, error) {
 func counterFor(path string, nextID, maxID int) (int, error) {
 	if nextID <= 0 {
 		return 0, fmt.Errorf("%s: next_id %d must be a positive number: %w", path, nextID, ErrInvalidFile)
+	}
+	if nextID > MaxID+1 {
+		return 0, fmt.Errorf("%s: next_id %d is larger than the limit %d: %w", path, nextID, MaxID+1, ErrInvalidFile)
 	}
 	if nextID <= maxID {
 		return 0, fmt.Errorf("%s: next_id %d is not greater than the largest task ID %d: %w", path, nextID, maxID, ErrInvalidFile)

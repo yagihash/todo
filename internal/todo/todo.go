@@ -4,6 +4,7 @@ package todo
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -12,6 +13,16 @@ var ErrEmptyText = errors.New("text is empty")
 
 // ErrNotFound is returned when no task has the given ID.
 var ErrNotFound = errors.New("not found")
+
+// ErrFull is wrapped by the error Add returns when the list has given out
+// every ID up to MaxID and has none left.
+var ErrFull = errors.New("no task ID left")
+
+// MaxID is the largest task ID. It is the same on 32-bit and 64-bit platforms
+// (below the largest 32-bit int), so a file written on one loads on the other,
+// and next_id, which is one more than the last ID given out, always fits in an
+// int and in the file.
+const MaxID = math.MaxInt32 - 1
 
 // Task is one item of the list.
 type Task struct {
@@ -34,6 +45,9 @@ func (l *List) Add(text string) (Task, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return Task{}, ErrEmptyText
+	}
+	if l.nextID >= MaxID {
+		return Task{}, fmt.Errorf("add a task: the largest ID %d is used: %w", MaxID, ErrFull)
 	}
 	l.nextID++
 	t := Task{ID: l.nextID, Text: text}
