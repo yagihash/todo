@@ -139,9 +139,10 @@ func TestLoadChecksIDs(t *testing.T) {
 	}{
 		{"zero", `[{"id":0,"text":"a","done":false}]`, "task 1"},
 		{"negative", `[{"id":1,"text":"a","done":false},{"id":-3,"text":"b","done":false}]`, "task 2"},
-		{"duplicate", `[{"id":1,"text":"a","done":false},{"id":1,"text":"b","done":false}]`, "duplicate ID 1"},
-		{"duplicate apart", `[{"id":1,"text":"a","done":false},{"id":2,"text":"b","done":false},{"id":1,"text":"c","done":false}]`, "task 3"},
-		{"decreasing", `[{"id":3,"text":"a","done":false},{"id":2,"text":"b","done":false}]`, "task 2"},
+		{"duplicate", `[{"id":1,"text":"a","done":false},{"id":1,"text":"b","done":false}]`, "duplicate ID 1 (same as task 1)"},
+		{"duplicate apart", `[{"id":1,"text":"a","done":false},{"id":2,"text":"b","done":false},{"id":1,"text":"c","done":false}]`, "task 3: duplicate ID 1 (same as task 1) and out of order (not greater than the previous ID 2)"},
+		{"out of order", `[{"id":2,"text":"a","done":false},{"id":1,"text":"b","done":false}]`, "task 2: ID 1 is not greater than the previous ID 2"},
+		{"decreasing", `[{"id":3,"text":"a","done":false},{"id":2,"text":"b","done":false}]`, "task 2: ID 2 is not greater than the previous ID 3"},
 		{"gaps", `[{"id":2,"text":"a","done":false},{"id":5,"text":"b","done":true},{"id":9,"text":"c","done":false}]`, ""},
 	}
 	for _, tt := range tests {

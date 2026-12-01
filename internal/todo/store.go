@@ -49,15 +49,20 @@ func Load(path string) (*List, error) {
 		return nil, fmt.Errorf("todo: parse %s: %w", path, err)
 	}
 	l := &List{tasks: tasks}
+	first := make(map[int]int, len(tasks)) // ID -> position of the first task with it
 	for i, t := range tasks {
+		prev, seen := first[t.ID]
 		switch {
 		case t.ID <= 0:
 			return nil, fmt.Errorf("todo: %s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
-		case i > 0 && t.ID == tasks[i-1].ID:
-			return nil, fmt.Errorf("todo: %s: task %d: duplicate ID %d: %w", path, i+1, t.ID, ErrInvalidFile)
+		case seen && prev == i:
+			return nil, fmt.Errorf("todo: %s: task %d: duplicate ID %d (same as task %d): %w", path, i+1, t.ID, prev, ErrInvalidFile)
+		case seen:
+			return nil, fmt.Errorf("todo: %s: task %d: duplicate ID %d (same as task %d) and out of order (not greater than the previous ID %d): %w", path, i+1, t.ID, prev, tasks[i-1].ID, ErrInvalidFile)
 		case i > 0 && t.ID < tasks[i-1].ID:
 			return nil, fmt.Errorf("todo: %s: task %d: ID %d is not greater than the previous ID %d: %w", path, i+1, t.ID, tasks[i-1].ID, ErrInvalidFile)
 		}
+		first[t.ID] = i + 1
 		l.nextID = t.ID
 	}
 	return l, nil
