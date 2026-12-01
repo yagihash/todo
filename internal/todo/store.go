@@ -61,47 +61,76 @@ func Load(path string) (*List, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	var fd fileData
+	fd, current, err := parseFile(path, data)
+	if err != nil {
+		return nil, err
+	}
+	maxID, err := checkTasks(path, fd.Tasks)
+	if err != nil {
+		return nil, err
+	}
+	counter := maxID
+	if current {
+		if counter, err = counterFor(path, fd.NextID, maxID); err != nil {
+			return nil, err
+		}
+	}
+	return &List{tasks: fd.Tasks, nextID: counter}, nil
+}
+
+// parseFile reads the bytes of a file into its data. current tells that the
+// file is in the current format (an object); otherwise it is the old one (an
+// array of tasks) and NextID is 0. Anything else is an error: not JSON is a
+// parse error, other JSON wraps ErrInvalidFile.
+func parseFile(path string, data []byte) (fd fileData, current bool, err error) {
 	trimmed := bytes.TrimLeft(data, " \t\r\n")
 	switch {
 	case len(trimmed) > 0 && trimmed[0] == '[':
 		if err := json.Unmarshal(data, &fd.Tasks); err != nil {
-			return nil, fmt.Errorf("parse %s: %w", path, err)
+			return fileData{}, false, fmt.Errorf("parse %s: %w", path, err)
 		}
+		return fd, false, nil
 	case len(trimmed) > 0 && trimmed[0] == '{':
 		if err := json.Unmarshal(data, &fd); err != nil {
-			return nil, fmt.Errorf("parse %s: %w", path, err)
+			return fileData{}, false, fmt.Errorf("parse %s: %w", path, err)
 		}
-	default:
-		if !json.Valid(data) {
-			var v any
-			return nil, fmt.Errorf("parse %s: %w", path, json.Unmarshal(data, &v))
-		}
-		return nil, fmt.Errorf("%s: the file is neither a list of tasks nor an object with next_id and tasks: %w", path, ErrInvalidFile)
+		return fd, true, nil
 	}
-	tasks := fd.Tasks
-	l := &List{tasks: tasks}
+	if !json.Valid(data) {
+		var v any
+		return fileData{}, false, fmt.Errorf("parse %s: %w", path, json.Unmarshal(data, &v))
+	}
+	return fileData{}, false, fmt.Errorf("%s: the file is neither a list of tasks nor an object with next_id and tasks: %w", path, ErrInvalidFile)
+}
+
+// checkTasks checks that the task IDs are positive and unique and returns the
+// largest one (0 for no tasks).
+func checkTasks(path string, tasks []Task) (int, error) {
+	maxID := 0
 	first := make(map[int]int, len(tasks)) // ID -> number of the first task with it
 	for i, t := range tasks {
 		if t.ID <= 0 {
-			return nil, fmt.Errorf("%s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
+			return 0, fmt.Errorf("%s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
 		}
 		if prev, seen := first[t.ID]; seen {
-			return nil, fmt.Errorf("%s: task %d: duplicate ID %d (same as task %d): %w", path, i+1, t.ID, prev, ErrInvalidFile)
+			return 0, fmt.Errorf("%s: task %d: duplicate ID %d (same as task %d): %w", path, i+1, t.ID, prev, ErrInvalidFile)
 		}
 		first[t.ID] = i + 1
-		l.nextID = max(l.nextID, t.ID)
+		maxID = max(maxID, t.ID)
 	}
-	if trimmed[0] == '{' {
-		if fd.NextID <= 0 {
-			return nil, fmt.Errorf("%s: next_id %d must be a positive number: %w", path, fd.NextID, ErrInvalidFile)
-		}
-		if fd.NextID <= l.nextID {
-			return nil, fmt.Errorf("%s: next_id %d is not greater than the largest task ID %d: %w", path, fd.NextID, l.nextID, ErrInvalidFile)
-		}
-		l.nextID = fd.NextID - 1
+	return maxID, nil
+}
+
+// counterFor checks next_id against the largest task ID and returns the value
+// of the list's counter, the last ID given out.
+func counterFor(path string, nextID, maxID int) (int, error) {
+	if nextID <= 0 {
+		return 0, fmt.Errorf("%s: next_id %d must be a positive number: %w", path, nextID, ErrInvalidFile)
 	}
-	return l, nil
+	if nextID <= maxID {
+		return 0, fmt.Errorf("%s: next_id %d is not greater than the largest task ID %d: %w", path, nextID, maxID, ErrInvalidFile)
+	}
+	return nextID - 1, nil
 }
 
 // maxLinks is how many symbolic links resolveLink follows before it gives up.

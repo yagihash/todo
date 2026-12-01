@@ -62,26 +62,35 @@ func (l *List) Done(id int) error {
 // SetDone sets the done flag of the task with the given ID and returns the
 // task. Setting the state the task already has is not an error.
 func (l *List) SetDone(id int, done bool) (Task, error) {
+	i, ok := l.index(id)
+	if !ok {
+		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	}
+	l.tasks[i].Done = done
+	return l.tasks[i], nil
+}
+
+// index returns the position of the task with the given ID in the list.
+func (l *List) index(id int) (int, bool) {
 	for i := range l.tasks {
 		if l.tasks[i].ID == id {
-			l.tasks[i].Done = done
-			return l.tasks[i], nil
+			return i, true
 		}
 	}
-	return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	return -1, false
 }
 
 // Remove deletes the task with the given ID and returns it. The ID is not given
 // to a later task: the next ID of the list is not lowered, and Save keeps it in
 // the file, so this holds across runs too.
 func (l *List) Remove(id int) (Task, error) {
-	for i, t := range l.tasks {
-		if t.ID == id {
-			l.tasks = append(l.tasks[:i], l.tasks[i+1:]...)
-			return t, nil
-		}
+	i, ok := l.index(id)
+	if !ok {
+		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}
-	return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	t := l.tasks[i]
+	l.tasks = append(l.tasks[:i], l.tasks[i+1:]...)
+	return t, nil
 }
 
 // Edit replaces the text of the task with the given ID and returns the task.
@@ -92,13 +101,12 @@ func (l *List) Edit(id int, text string) (Task, error) {
 	if text == "" {
 		return Task{}, ErrEmptyText
 	}
-	for i := range l.tasks {
-		if l.tasks[i].ID == id {
-			l.tasks[i].Text = text
-			return l.tasks[i], nil
-		}
+	i, ok := l.index(id)
+	if !ok {
+		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}
-	return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	l.tasks[i].Text = text
+	return l.tasks[i], nil
 }
 
 // Move puts the task with the given ID at the given place and returns it.
@@ -107,14 +115,8 @@ func (l *List) Edit(id int, text string) (Task, error) {
 // error; an unknown ID is ErrNotFound; the place the task already has changes
 // nothing.
 func (l *List) Move(id, place int) (Task, error) {
-	from := -1
-	for i := range l.tasks {
-		if l.tasks[i].ID == id {
-			from = i
-			break
-		}
-	}
-	if from < 0 {
+	from, ok := l.index(id)
+	if !ok {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}
 	if place < 1 || place > len(l.tasks) {
