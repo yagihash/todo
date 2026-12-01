@@ -14,7 +14,7 @@ Or run it directly: `go run ./cmd/todo list`.
 ## Commands
 
 - `todo add TEXT...` adds a task and prints it.
-- `todo list` prints all tasks in ID order, then a summary line such as `3 tasks, 1 done` (nothing at all when there are no tasks). The IDs are right-aligned to the width of the largest ID printed.
+- `todo list` prints all tasks in the order of the list (ID order unless tasks were moved), then a summary line such as `3 tasks, 1 done` (nothing at all when there are no tasks). The IDs are right-aligned to the width of the largest ID printed.
   `todo list --open` prints only the tasks that are not done and `todo list --done` only the done ones, in the same order and without the summary line; nothing is printed when none match. The two flags cannot be combined.
   `todo list --no-summary` leaves out the summary line, so that a script can read one task per line (`todo list --no-summary | wc -l` counts the tasks); it can be combined with `--open` or `--done`, which never print it.
 - `todo done ID` marks a task as done and prints it.

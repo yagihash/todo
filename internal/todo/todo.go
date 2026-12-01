@@ -27,7 +27,7 @@ type List struct {
 	nextID int
 }
 
-// Add appends a new task and returns it. IDs start at 1 and count up from the
+// Add appends a new task at the end of the list and returns it. IDs start at 1 and count up from the
 // list's next ID; an ID given out once is not given again (Load and Save keep
 // the counter in the file).
 func (l *List) Add(text string) (Task, error) {
@@ -47,7 +47,8 @@ func (l *List) Clone() *List {
 	return &List{tasks: append([]Task(nil), l.tasks...), nextID: l.nextID}
 }
 
-// Tasks returns a copy of the tasks in ID order.
+// Tasks returns a copy of the tasks in the order of the list: the order they
+// were added in, changed by Move, and the order of the file after Load.
 func (l *List) Tasks() []Task {
 	return append([]Task(nil), l.tasks...)
 }
@@ -98,4 +99,35 @@ func (l *List) Edit(id int, text string) (Task, error) {
 		}
 	}
 	return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+}
+
+// Move puts the task with the given ID at the given place and returns it.
+// Places are 1-based and counted in the order Tasks returns; every other task
+// keeps its relative order. A place below 1 or above the number of tasks is an
+// error; an unknown ID is ErrNotFound; the place the task already has changes
+// nothing.
+func (l *List) Move(id, place int) (Task, error) {
+	from := -1
+	for i := range l.tasks {
+		if l.tasks[i].ID == id {
+			from = i
+			break
+		}
+	}
+	if from < 0 {
+		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	}
+	if place < 1 || place > len(l.tasks) {
+		return Task{}, fmt.Errorf("place %d: out of range, the list has %d tasks", place, len(l.tasks))
+	}
+	t := l.tasks[from]
+	to := place - 1
+	switch {
+	case to < from:
+		copy(l.tasks[to+1:from+1], l.tasks[to:from])
+	case to > from:
+		copy(l.tasks[from:to], l.tasks[from+1:to+1])
+	}
+	l.tasks[to] = t
+	return t, nil
 }
