@@ -15,6 +15,7 @@ jobs:
       pull-requests: read
     outputs:
       workflows: ${{ steps.filter.outputs.workflows }}
+      go: ${{ steps.filter.outputs.go }}
     steps:
       - uses: cicd-sensor/cicd-sensor-action@2bc31a18949a77cd5f5bd452f24f00fbb507cdf6 # v0.0.41
 
@@ -44,6 +45,11 @@ jobs:
               - 'ghalint.yml'
               - '.github/ghalint.yaml'
               - '.github/ghalint.yml'
+            # go: Go のソースとモジュールだけ。ci.yml や .octocov.yml は含めない（go.mod が無いうちは setup-go が失敗する）。
+            go:
+              - '**/*.go'
+              - 'go.mod'
+              - 'go.sum'
 
   check-actions-security:
     needs: changes
@@ -63,11 +69,67 @@ jobs:
 
       - uses: yagihash/actions/check-actions-security@9f208d1c7c8bdccc9fb897307a18b15375ee5000 # v0.2.0
 
+  # Lint (gofmt, go mod tidy, go vet), then go test with the race detector, and octocov: on a pull request it comments the
+  # coverage, code-to-test ratio and test time against main; on main it stores the report as an Actions artifact for that
+  # comparison (.octocov.yml). Lint and test are one job, so the modules are downloaded once.
+  go:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # octocov: comment on the pull request
+      pull-requests: write
+      # octocov: read the report of main, and replace it on main (Actions artifacts)
+      actions: write
+
+    steps:
+      - uses: cicd-sensor/cicd-sensor-action@2bc31a18949a77cd5f5bd452f24f00fbb507cdf6 # v0.0.41
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No cache: a shared Actions cache can be poisoned, and the module set is small.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt-ed:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Check that go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
+      - name: Vet
+        run: go vet ./...
+
+      # CI checks the tests that listen on local ports, which cannot run in the agents' sandbox.
+      - name: Test
+        run: go test -race -coverprofile=coverage.out ./...
+
+      # The octocov binary is pinned by version and checksum: the action downloads the latest release otherwise.
+      # When the version changes, the checksum (of octocov_<version>_linux_amd64.tar.gz in the release's
+      # checksums.txt) must change with it; a version bump alone fails here instead of running another binary.
+      - uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2
+        with:
+          # renovate: datasource=github-releases depName=k1LoW/octocov
+          version: v0.83.5
+          checksum: 3aa6973a8e68036b640dac6ef0c5456dda12289c7abbdaf7b919a036555d8e9c
+
   # The one check that a ruleset requires. Every job above is in `needs`: it fails when one of them failed or was cancelled, and passes
   # when they passed or were skipped (no workflow changed). A job added above has to be added here.
   ci-ok:
     if: always()
-    needs: [changes, check-actions-security]
+    needs: [changes, check-actions-security, go]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -76,4 +138,6 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           filter-job: changes
-          filter-outputs: workflows
+          filter-outputs: |
+            workflows
+            go
