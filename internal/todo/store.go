@@ -68,20 +68,59 @@ func Load(path string) (*List, error) {
 	return l, nil
 }
 
+// maxLinks is how many symbolic links resolveLink follows before it gives up.
+const maxLinks = 255
+
+// resolveLink follows the symbolic links at path, one after the other, to the
+// end of the chain and returns the path the chain ends at. The end may be a
+// missing file (a dangling link); filepath.EvalSymlinks fails on that, so the
+// links are followed with os.Lstat and os.Readlink. A loop of links is an
+// error.
+func resolveLink(path string) (string, error) {
+	cur := path
+	for i := 0; i < maxLinks; i++ {
+		fi, err := os.Lstat(cur)
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			// Missing or not a link: this is the end. Other errors show up
+			// when the file is written.
+			return cur, nil
+		}
+		next, err := os.Readlink(cur)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(next) {
+			next = filepath.Join(filepath.Dir(cur), next)
+		}
+		cur = next
+	}
+	return "", errors.New("too many levels of symbolic links")
+}
+
 // Save writes the list to path as JSON. It creates the directory (mode 0700)
 // when it is missing, and replaces the file (mode 0600) atomically: it writes
 // a temporary file in the same directory, renames it and syncs the directory
 // (not on Windows). When path is a symbolic link, Save writes to the file the
-// link points to and the link stays a link.
+// link points to and the link stays a link; a chain of links is followed to its
+// end, a link whose target is missing gets the target created (with its
+// directory), and a loop of links is an error. Errors name path and, when it
+// differs, the target (path (-> target)).
+//
+// If the error says the file was written but the directory could not be
+// synced, the rename succeeded and the new file is in place; only its
+// durability across a crash is not guaranteed.
 func (l *List) Save(path string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create %s: %w", dir, err)
+	name := path
+	target, err := resolveLink(path)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
 	}
-	// A missing path (or a dangling link) is not resolved: it is written as is.
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-		dir = filepath.Dir(path)
+	if target != path {
+		name = fmt.Sprintf("%s (-> %s)", path, target)
+	}
+	dir := filepath.Dir(target)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create %s for %s: %w", dir, name, err)
 	}
 	tasks := l.tasks
 	if tasks == nil {
@@ -89,13 +128,13 @@ func (l *List) Save(path string) error {
 	}
 	data, err := json.MarshalIndent(tasks, "", "  ")
 	if err != nil {
-		return fmt.Errorf("encode: %w", err)
+		return fmt.Errorf("encode for %s: %w", name, err)
 	}
 	data = append(data, '\n')
 
 	f, err := os.CreateTemp(dir, ".todos-*.tmp") // created with mode 0600
 	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	tmp := f.Name()
 	_, err = f.Write(data)
@@ -106,19 +145,22 @@ func (l *List) Save(path string) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = os.Rename(tmp, target)
 	}
 	if err != nil {
 		os.Remove(tmp)
-		return fmt.Errorf("write %s: %w", path, err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	if runtime.GOOS != "windows" {
-		if err := syncDir(dir); err != nil {
-			return fmt.Errorf("sync %s: %w", dir, err)
+		if err := syncDirFunc(dir); err != nil {
+			return fmt.Errorf("write %s: the file was written, but the directory %s could not be synced: %w", name, dir, err)
 		}
 	}
 	return nil
 }
+
+// syncDirFunc is syncDir; tests replace it to make the sync fail.
+var syncDirFunc = syncDir
 
 // syncDir flushes the directory so that a rename in it survives a crash.
 func syncDir(dir string) error {

@@ -254,3 +254,90 @@ func TestSaveMissingFileMode(t *testing.T) {
 		t.Errorf("mode = %v, want a regular file with 0600", fi.Mode())
 	}
 }
+
+func TestSaveDanglingLink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "newdir", "real.json")
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("symlinks not available:", err)
+	}
+	saveOne(t, link, "x")
+	checkLinkKept(t, link, target)
+	fi, err := os.Stat(filepath.Dir(target))
+	if err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("target directory: %v, %v; want mode 0700", fi, err)
+	}
+}
+
+func TestSaveLinkChain(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.json")
+	mid := filepath.Join(dir, "mid.json")
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink("real.json", mid); err != nil { // relative, dangling
+		t.Skip("symlinks not available:", err)
+	}
+	if err := os.Symlink(mid, link); err != nil {
+		t.Fatal(err)
+	}
+	saveOne(t, link, "x")
+	checkLinkKept(t, link, target)
+	if fi, err := os.Lstat(mid); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("middle link was replaced: %v, %v", fi, err)
+	}
+}
+
+func TestSaveLinkLoop(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.json"), filepath.Join(dir, "b.json")
+	if err := os.Symlink(b, a); err != nil {
+		t.Skip("symlinks not available:", err)
+	}
+	if err := os.Symlink(a, b); err != nil {
+		t.Fatal(err)
+	}
+	var l List
+	err := l.Save(a)
+	if err == nil || !strings.Contains(err.Error(), a) {
+		t.Fatalf("Save error = %v, want one that names %s", err, a)
+	}
+}
+
+func TestSaveErrorNamesPathAndTarget(t *testing.T) {
+	dir := t.TempDir()
+	// The target's directory is a regular file, so it cannot be created.
+	blocker := filepath.Join(dir, "blocker")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(blocker, "real.json")
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("symlinks not available:", err)
+	}
+	var l List
+	err := l.Save(link)
+	if err == nil {
+		t.Fatal("Save succeeded, want an error")
+	}
+	want := link + " (-> " + target + ")"
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %q, want it to contain %q", err, want)
+	}
+}
+
+func TestSaveSyncDirError(t *testing.T) {
+	old := syncDirFunc
+	syncDirFunc = func(string) error { return errors.New("boom") }
+	defer func() { syncDirFunc = old }()
+	path := filepath.Join(t.TempDir(), "todos.json")
+	var l List
+	err := l.Save(path)
+	if err == nil || !strings.Contains(err.Error(), "the file was written, but the directory") || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("error = %v", err)
+	}
+	if _, err := Load(path); err != nil {
+		t.Errorf("file not in place: %v", err)
+	}
+}
