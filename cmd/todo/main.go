@@ -104,8 +104,20 @@ func list(stdout, stderr io.Writer, path string) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	for _, t := range l.Tasks() {
+	tasks := l.Tasks()
+	n := 0
+	for _, t := range tasks {
 		fmt.Fprintln(stdout, format(t))
+		if t.Done {
+			n++
+		}
+	}
+	if len(tasks) > 0 {
+		word := "tasks"
+		if len(tasks) == 1 {
+			word = "task"
+		}
+		fmt.Fprintf(stdout, "%d %s, %d done\n", len(tasks), word, n)
 	}
 	return 0
 }
