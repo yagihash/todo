@@ -16,6 +16,8 @@ Or run it directly: `go run ./cmd/todo list`.
 - `todo add TEXT...` adds a task and prints it.
 - `todo list` prints all tasks in ID order.
 - `todo done ID` marks a task as done and prints it.
+- `todo remove ID` removes a task and prints it.
+- `todo edit ID TEXT...` changes the text of a task and prints it.
 
 ```console
 $ todo add "buy milk"
@@ -26,6 +28,14 @@ $ todo done 1
 1  [x] buy milk
 $ todo list
 1  [x] buy milk
+$ todo add "walk dog"
+2  [ ] walk dog
+$ todo edit 2 "walk the dog"
+2  [ ] walk the dog
+$ todo remove 1
+1  [x] buy milk
+$ todo list
+2  [ ] walk the dog
 ```
 
 Errors go to standard error with exit code 1. `todo` with no arguments prints the usage and exits with 2.

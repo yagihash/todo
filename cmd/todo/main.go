@@ -14,9 +14,11 @@ import (
 const usage = `usage: todo <command> [arguments]
 
 commands:
-  add TEXT...  add a task
-  list         list all tasks
-  done ID      mark a task as done
+  add TEXT...      add a task
+  list             list all tasks
+  done ID          mark a task as done
+  remove ID        remove a task
+  edit ID TEXT...  change the text of a task
 `
 
 func main() {
@@ -42,6 +44,10 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return list(stdout, stderr, path)
 	case "done":
 		return done(args[1:], stdout, stderr, path)
+	case "remove":
+		return remove(args[1:], stdout, stderr, path)
+	case "edit":
+		return edit(args[1:], stdout, stderr, path)
 	default:
 		fmt.Fprintf(stderr, "todo: unknown command %q\n", args[0])
 		return 1
@@ -114,5 +120,51 @@ func done(args []string, stdout, stderr io.Writer, path string) int {
 			fmt.Fprintln(stdout, format(t))
 		}
 	}
+	return 0
+}
+
+func remove(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) != 1 {
+		return fail(stderr, fmt.Errorf("remove: expected exactly one ID"))
+	}
+	id, err := strconv.Atoi(args[0])
+	if err != nil {
+		return fail(stderr, fmt.Errorf("remove: invalid ID %q", args[0]))
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	t, err := l.Remove(id)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if err := l.Save(path); err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, format(t))
+	return 0
+}
+
+func edit(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) < 2 {
+		return fail(stderr, fmt.Errorf("edit: expected an ID and the new text"))
+	}
+	id, err := strconv.Atoi(args[0])
+	if err != nil {
+		return fail(stderr, fmt.Errorf("edit: invalid ID %q", args[0]))
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	t, err := l.Edit(id, strings.Join(args[1:], " "))
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if err := l.Save(path); err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, format(t))
 	return 0
 }
