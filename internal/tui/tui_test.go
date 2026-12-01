@@ -782,3 +782,27 @@ func TestScrollRemoveShrinks(t *testing.T) {
 		t.Fatalf("View = %q", got)
 	}
 }
+
+func TestRemoveGoneNamesTask(t *testing.T) {
+	m, _ := newModel(t, "a", "b")
+	m, _ = press(t, m, ch('j'), ch('d'))
+	if _, err := m.list.Remove(2); err != nil { // gone before the confirmation
+		t.Fatal(err)
+	}
+	m, _ = press(t, m, ch('y'))
+	if m.message != "task 2: not found" {
+		t.Fatalf("message = %q, want %q", m.message, "task 2: not found")
+	}
+}
+
+func TestEditGoneNamesTask(t *testing.T) {
+	m, _ := newModel(t, "a", "b")
+	m, _ = press(t, m, ch('j'), ch('e'))
+	if _, err := m.list.Remove(2); err != nil { // gone while editing
+		t.Fatal(err)
+	}
+	m, _ = press(t, m, ch('x'), enter)
+	if m.message != "task 2: not found" {
+		t.Fatalf("message = %q, want %q", m.message, "task 2: not found")
+	}
+}
