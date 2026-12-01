@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,9 +65,41 @@ func TestBrokenFile(t *testing.T) {
 	if code, _, _ := runCmd(t, path, "add", "x"); code != 0 {
 		t.Fatal("add failed")
 	}
-	// A directory in place of the file's parent makes Load/Save fail.
+	// A regular file in place of the parent directory makes Load fail.
 	bad := filepath.Join(path, "sub.json")
 	if code, _, errs := runCmd(t, bad, "list"); code != 1 || errs == "" {
 		t.Fatalf("code=%d err=%q", code, errs)
+	}
+}
+
+func TestErrorMessages(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "x")
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"empty text", []string{"add", " "}, "todo: text is empty\n"},
+		{"unknown ID", []string{"done", "9"}, "todo: task 9: not found\n"},
+		{"non-numeric ID", []string{"done", "abc"}, "todo: done: invalid ID \"abc\"\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, out, errs := runCmd(t, path, tt.args...)
+			if code != 1 || out != "" || errs != tt.want {
+				t.Fatalf("code=%d out=%q err=%q want %q", code, out, errs, tt.want)
+			}
+		})
+	}
+
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(bad, []byte(`[{"id":1,"text":"a"},{"id":1,"text":"b"}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := runCmd(t, bad, "list")
+	want := "todo: " + bad + ": task 2: duplicate ID 1: invalid todo file\n"
+	if code != 1 || out != "" || errs != want {
+		t.Fatalf("code=%d out=%q err=%q want %q", code, out, errs, want)
 	}
 }
