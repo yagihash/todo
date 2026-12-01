@@ -20,6 +20,7 @@ Or run it directly: `go run ./cmd/todo list`.
 - `todo done ID` marks a task as done and prints it.
 - `todo remove ID` removes a task and prints it.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
+- `todo move ID POS` moves a task to line POS of what `todo list` shows (counted from 1) and prints it. POS must be between 1 and the number of tasks; moving a task to the place it already has changes nothing and is not an error.
 - `todo tui` opens a terminal UI to browse, add, edit and remove tasks.
 
 ```console
@@ -57,6 +58,19 @@ $ todo list
  9  [ ] fix the bike
 10  [ ] call mom
 10 tasks, 1 done
+```
+
+```console
+$ todo list --no-summary
+1  [ ] buy milk
+2  [ ] walk the dog
+3  [ ] pay rent
+$ todo move 3 1
+3  [ ] pay rent
+$ todo list --no-summary
+3  [ ] pay rent
+1  [ ] buy milk
+2  [ ] walk the dog
 ```
 
 ```console
@@ -106,7 +120,7 @@ removed when no `todo` is running.
 ## Several processes at once
 
 Several `todo` processes may be used at the same time, for example `todo add`
-in two terminals while `todo tui` is open. `add`, `done`, `remove` and `edit`
+in two terminals while `todo tui` is open. `add`, `done`, `remove`, `edit` and `move`
 take a lock on a file next to the list (`todos.json.lock`) for their whole
 read, change and save, so no update is lost. `todo list` does not wait for the
 lock and never sees a half-written file. If the lock is not free after 5

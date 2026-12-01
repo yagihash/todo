@@ -2,9 +2,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -24,6 +26,7 @@ commands:
   done ID          mark a task as done
   remove ID        remove a task
   edit ID TEXT...  change the text of a task
+  move ID POS      move a task to line POS of the list (counted from 1)
   tui              browse and tick off tasks in the terminal
 `
 
@@ -66,6 +69,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return remove(args[1:], stdout, stderr, path)
 	case "edit":
 		return edit(args[1:], stdout, stderr, path)
+	case "move":
+		return move(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	default:
@@ -226,6 +231,39 @@ func edit(args []string, stdout, stderr io.Writer, path string) int {
 		return err
 	})
 	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, format(t))
+	return 0
+}
+
+// errUnchanged stops Update before it saves when move changes nothing.
+var errUnchanged = errors.New("unchanged")
+
+func move(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) != 2 {
+		return fail(stderr, fmt.Errorf("move: expected an ID and a position"))
+	}
+	id, err := strconv.Atoi(args[0])
+	if err != nil {
+		return fail(stderr, fmt.Errorf("move: invalid ID %q", args[0]))
+	}
+	pos, err := strconv.Atoi(args[1])
+	if err != nil {
+		return fail(stderr, fmt.Errorf("move: invalid position %q", args[1]))
+	}
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		before := l.Tasks()
+		if t, err = l.Move(id, pos); err != nil {
+			return err
+		}
+		if slices.Equal(before, l.Tasks()) {
+			return errUnchanged // already there: do not rewrite the file
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errUnchanged) {
 		return fail(stderr, err)
 	}
 	fmt.Fprintln(stdout, format(t))
