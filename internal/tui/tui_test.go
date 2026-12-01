@@ -337,7 +337,7 @@ func checkNoControls(t *testing.T, view string) {
 	t.Helper()
 	for i, line := range strings.Split(view, "\n") {
 		for _, r := range line {
-			if isControl(r) {
+			if todo.IsControl(r) {
 				t.Errorf("line %d has control %U: %q", i, r, line)
 			}
 		}

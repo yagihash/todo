@@ -76,7 +76,7 @@ func formatWidth(t todo.Task, width int) string {
 	if t.Done {
 		mark = "x"
 	}
-	return fmt.Sprintf("%*d  [%s] %s", width, t.ID, mark, t.Text)
+	return fmt.Sprintf("%*d  [%s] %s", width, t.ID, mark, todo.Safe(t.Text))
 }
 
 // idWidth returns the number of digits of the largest ID in tasks.
@@ -91,7 +91,7 @@ func idWidth(tasks []todo.Task) int {
 }
 
 func fail(stderr io.Writer, err error) int {
-	fmt.Fprintln(stderr, "todo:", err)
+	fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
 	return 1
 }
 

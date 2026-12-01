@@ -254,6 +254,73 @@ func TestTUIErrors(t *testing.T) {
 	}
 }
 
+func TestCommandsPrintSafeText(t *testing.T) {
+	raw := "a\x1b[31mred\nb\u202ec\u200bd"
+	want := "a�[31mred�b�c�d"
+	path := filepath.Join(t.TempDir(), "todos.json")
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Add(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Save(path); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(name, got string) {
+		t.Helper()
+		for _, r := range got {
+			if r != '\n' && todo.Safe(string(r)) != string(r) {
+				t.Errorf("%s: raw %U in %q", name, r, got)
+			}
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		out  string
+	}{
+		{[]string{"list"}, "1  [ ] " + want + "\n1 task, 0 done\n"},
+		{[]string{"done", "1"}, "1  [x] " + want + "\n"},
+		{[]string{"edit", "1", raw}, "1  [x] " + want + "\n"},
+		{[]string{"add", raw}, "2  [ ] " + want + "\n"},
+		{[]string{"remove", "2"}, "2  [ ] " + want + "\n"},
+	} {
+		code, out, errs := runCmd(t, path, c.args...)
+		check(c.args[0], out)
+		check(c.args[0]+" stderr", errs)
+		if code != 0 || out != c.out {
+			t.Errorf("%v: code=%d out=%q, want %q", c.args, code, out, c.out)
+		}
+	}
+
+	// Error messages are made safe too.
+	code, _, errs := runCmd(t, path, "bogus\u202e\x1b")
+	check("error", errs)
+	if code != 1 || !strings.HasPrefix(errs, "todo: unknown command") {
+		t.Errorf("code=%d err=%q", code, errs)
+	}
+	bad := filepath.Join(t.TempDir(), "bad\u202e\x1b.json")
+	if err := os.WriteFile(bad, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs = runCmd(t, bad, "list")
+	check("load error", errs)
+	if code != 1 || !strings.Contains(errs, "�") {
+		t.Errorf("code=%d err=%q", code, errs)
+	}
+
+	// The file keeps the original text.
+	l, err = todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Tasks()[0].Text; got != raw {
+		t.Errorf("stored text = %q, want %q", got, raw)
+	}
+}
+
 func TestListFilters(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "todos.json")
 	for _, a := range []string{"a", "b", "c"} {
