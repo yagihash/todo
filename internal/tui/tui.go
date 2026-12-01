@@ -116,6 +116,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			t := m.list.Tasks()[m.cursor]
 			m.inputOn, m.editing, m.editID = true, true, t.ID
 			m.input = dropControls(t.Text)
+			if len(m.input) != len([]rune(t.Text)) {
+				m.message = droppedMessage
+			}
 		}
 	}
 	return m, nil
@@ -134,6 +137,10 @@ func (m Model) updateRemove(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// droppedMessage is shown when editing starts on a text with control
+// characters, which the input cannot hold.
+const droppedMessage = "this text has control characters; they are dropped if you save the edit"
 
 // lockedMessage is shown when the lock could not be had in time.
 const lockedMessage = "the file is in use by another process"
