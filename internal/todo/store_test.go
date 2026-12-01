@@ -200,7 +200,7 @@ func checkLinkKept(t *testing.T, link, target string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.tasks) != 1 || l.tasks[0].Title != "x" {
+	if len(l.tasks) != 1 || l.tasks[0].Text != "x" {
 		t.Errorf("target tasks = %+v, want one task \"x\"", l.tasks)
 	}
 	ti, err := os.Stat(target)
