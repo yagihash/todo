@@ -1,0 +1,131 @@
+package todo
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestSaveLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", "todos.json")
+	var l List
+	for _, s := range []string{"a", "b"} {
+		if _, err := l.Add(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := l.Done(2); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Tasks(), l.Tasks()) {
+		t.Errorf("Tasks() = %+v, want %+v", got.Tasks(), l.Tasks())
+	}
+
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("file mode = %v, want 0600", fi.Mode().Perm())
+	}
+	di, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if di.Mode().Perm() != 0o700 {
+		t.Errorf("dir mode = %v, want 0700", di.Mode().Perm())
+	}
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	if len(entries) != 1 {
+		t.Errorf("directory has %d entries, want only the file", len(entries))
+	}
+}
+
+func TestLoadMissing(t *testing.T) {
+	l, err := Load(filepath.Join(t.TempDir(), "none.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.Tasks()) != 0 {
+		t.Errorf("Tasks() = %+v, want empty", l.Tasks())
+	}
+}
+
+func TestLoadInvalid(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(path)
+	if err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("Load error = %v, want one naming %s", err, path)
+	}
+}
+
+func TestNextIDAfterLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	data := `[{"id":2,"text":"a","done":false},{"id":7,"text":"b","done":true}]`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := l.Add("c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != 8 {
+		t.Errorf("ID = %d, want 8", got.ID)
+	}
+}
+
+func TestSaveEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	if err := new(List).Save(path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if strings.TrimSpace(string(b)) != "[]" {
+		t.Errorf("file = %q, want []", b)
+	}
+}
+
+func TestDefaultPath(t *testing.T) {
+	t.Run("TODO_FILE wins", func(t *testing.T) {
+		t.Setenv(EnvFile, "/x/y.json")
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		got, err := DefaultPath()
+		if err != nil || got != "/x/y.json" {
+			t.Errorf("DefaultPath() = %q, %v", got, err)
+		}
+	})
+	t.Run("config dir", func(t *testing.T) {
+		t.Setenv(EnvFile, "")
+		cfg := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", cfg)
+		t.Setenv("HOME", cfg)
+		t.Setenv("AppData", cfg)
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			t.Skip(err)
+		}
+		got, err := DefaultPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := filepath.Join(dir, "todo", "todos.json"); got != want {
+			t.Errorf("DefaultPath() = %q, want %q", got, want)
+		}
+	})
+}

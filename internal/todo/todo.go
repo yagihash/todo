@@ -15,9 +15,9 @@ var ErrNotFound = errors.New("todo: task not found")
 
 // Task is one item of the list.
 type Task struct {
-	ID   int
-	Text string
-	Done bool
+	ID   int    `json:"id"`
+	Text string `json:"text"`
+	Done bool   `json:"done"`
 }
 
 // List keeps tasks in memory. The zero value is an empty list ready to use.
