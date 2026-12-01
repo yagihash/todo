@@ -1,0 +1,118 @@
+// Command todo is a simple todo list for the command line.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/yagihash/todo/internal/todo"
+)
+
+const usage = `usage: todo <command> [arguments]
+
+commands:
+  add TEXT...  add a task
+  list         list all tasks
+  done ID      mark a task as done
+`
+
+func main() {
+	path, err := todo.DefaultPath()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "todo:", err)
+		os.Exit(1)
+	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, path))
+}
+
+// run executes one command against the list stored at path and returns the
+// exit code: 0 on success, 1 on an error, 2 when no command is given.
+func run(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	switch args[0] {
+	case "add":
+		return add(args[1:], stdout, stderr, path)
+	case "list":
+		return list(stdout, stderr, path)
+	case "done":
+		return done(args[1:], stdout, stderr, path)
+	default:
+		fmt.Fprintf(stderr, "todo: unknown command %q\n", args[0])
+		return 1
+	}
+}
+
+func format(t todo.Task) string {
+	mark := " "
+	if t.Done {
+		mark = "x"
+	}
+	return fmt.Sprintf("%d  [%s] %s", t.ID, mark, t.Text)
+}
+
+func fail(stderr io.Writer, err error) int {
+	fmt.Fprintln(stderr, "todo:", err)
+	return 1
+}
+
+func add(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) == 0 {
+		return fail(stderr, fmt.Errorf("add: missing text"))
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	t, err := l.Add(strings.Join(args, " "))
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if err := l.Save(path); err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, format(t))
+	return 0
+}
+
+func list(stdout, stderr io.Writer, path string) int {
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	for _, t := range l.Tasks() {
+		fmt.Fprintln(stdout, format(t))
+	}
+	return 0
+}
+
+func done(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) != 1 {
+		return fail(stderr, fmt.Errorf("done: expected exactly one ID"))
+	}
+	id, err := strconv.Atoi(args[0])
+	if err != nil {
+		return fail(stderr, fmt.Errorf("done: invalid ID %q", args[0]))
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if err := l.Done(id); err != nil {
+		return fail(stderr, err)
+	}
+	if err := l.Save(path); err != nil {
+		return fail(stderr, err)
+	}
+	for _, t := range l.Tasks() {
+		if t.ID == id {
+			fmt.Fprintln(stdout, format(t))
+		}
+	}
+	return 0
+}
