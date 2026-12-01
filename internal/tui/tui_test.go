@@ -611,7 +611,7 @@ func TestRemoveKeepsIDUnused(t *testing.T) {
 	m, path := newModel(t, "a", "b")
 	m, _ = press(t, m, ch('j'), ch('d'), ch('y'), ch('a'))
 	m = typeText(t, m, "c")
-	m, _ = press(t, m, enter)
+	_, _ = press(t, m, enter)
 	l, err := todo.Load(path)
 	if err != nil {
 		t.Fatal(err)
