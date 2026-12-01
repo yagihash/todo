@@ -958,7 +958,7 @@ func TestMoveTaskEndsDoNotSave(t *testing.T) {
 		t.Fatalf("file = %q", got)
 	}
 	m, _ = press(t, m, tea.KeyPressMsg{Code: 'k', Mod: tea.ModShift, Text: "K"})
-	if got := loadTexts(t, path); !slices.Equal(got, []string{"a", "c", "b"}) {
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"b", "a", "c"}) {
 		t.Fatalf("file = %q", got)
 	}
 }
