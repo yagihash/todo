@@ -319,3 +319,42 @@ func TestCommandsPrintSafeText(t *testing.T) {
 		t.Errorf("stored text = %q, want %q", got, raw)
 	}
 }
+
+func TestListFilters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for _, a := range []string{"a", "b", "c"} {
+		runCmd(t, path, "add", a)
+	}
+	runCmd(t, path, "done", "2")
+
+	tests := []struct {
+		args []string
+		code int
+		out  string
+		err  string
+	}{
+		{[]string{"--open"}, 0, "1  [ ] a\n3  [ ] c\n", ""},
+		{[]string{"--done"}, 0, "2  [x] b\n", ""},
+		{[]string{}, 0, "1  [ ] a\n2  [x] b\n3  [ ] c\n3 tasks, 1 done\n", ""},
+		{[]string{"--open", "--done"}, 1, "", "todo: list: --open and --done cannot be used together\n"},
+		{[]string{"--bogus"}, 1, "", "todo: list: unknown flag \"--bogus\"\n"},
+		{[]string{"--open", "x"}, 1, "", "todo: list: unexpected argument \"x\"\n"},
+	}
+	for _, tt := range tests {
+		code, out, errs := runCmd(t, path, append([]string{"list"}, tt.args...)...)
+		if code != tt.code || out != tt.out || errs != tt.err {
+			t.Errorf("list %v: code=%d out=%q err=%q; want %d %q %q", tt.args, code, out, errs, tt.code, tt.out, tt.err)
+		}
+	}
+
+	empty := filepath.Join(t.TempDir(), "todos.json")
+	for _, f := range []string{"--open", "--done"} {
+		if code, out, errs := runCmd(t, empty, "list", f); code != 0 || out != "" || errs != "" {
+			t.Errorf("empty list %s: code=%d out=%q err=%q", f, code, out, errs)
+		}
+	}
+	runCmd(t, empty, "add", "x")
+	if code, out, _ := runCmd(t, empty, "list", "--done"); code != 0 || out != "" {
+		t.Errorf("no match: code=%d out=%q", code, out)
+	}
+}

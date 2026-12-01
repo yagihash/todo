@@ -18,7 +18,8 @@ const usage = `usage: todo <command> [arguments]
 
 commands:
   add TEXT...      add a task
-  list             list all tasks
+  list [--open|--done]
+                   list all tasks, only the open ones or only the done ones
   done ID          mark a task as done
   remove ID        remove a task
   edit ID TEXT...  change the text of a task
@@ -52,7 +53,7 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 	case "add":
 		return add(args[1:], stdout, stderr, path)
 	case "list":
-		return list(stdout, stderr, path)
+		return list(args[1:], stdout, stderr, path)
 	case "done":
 		return done(args[1:], stdout, stderr, path)
 	case "remove":
@@ -99,12 +100,36 @@ func add(args []string, stdout, stderr io.Writer, path string) int {
 	return 0
 }
 
-func list(stdout, stderr io.Writer, path string) int {
+func list(args []string, stdout, stderr io.Writer, path string) int {
+	var open, doneOnly bool
+	for _, a := range args {
+		switch {
+		case a == "--open":
+			open = true
+		case a == "--done":
+			doneOnly = true
+		case strings.HasPrefix(a, "-"):
+			return fail(stderr, fmt.Errorf("list: unknown flag %q", a))
+		default:
+			return fail(stderr, fmt.Errorf("list: unexpected argument %q", a))
+		}
+	}
+	if open && doneOnly {
+		return fail(stderr, fmt.Errorf("list: --open and --done cannot be used together"))
+	}
 	l, err := todo.Load(path)
 	if err != nil {
 		return fail(stderr, err)
 	}
 	tasks := l.Tasks()
+	if open || doneOnly {
+		for _, t := range tasks {
+			if t.Done == doneOnly {
+				fmt.Fprintln(stdout, format(t))
+			}
+		}
+		return 0
+	}
 	n := 0
 	for _, t := range tasks {
 		fmt.Fprintln(stdout, format(t))
