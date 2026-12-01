@@ -47,9 +47,15 @@ $ todo list
 $ todo list
  1  [x] buy milk
  2  [ ] walk the dog
-...
+ 3  [ ] pay rent
+ 4  [ ] water plants
+ 5  [ ] read a book
+ 6  [ ] clean the desk
+ 7  [ ] book a dentist
+ 8  [ ] write a letter
+ 9  [ ] fix the bike
 10  [ ] call mom
-11 tasks, 1 done
+10 tasks, 1 done
 ```
 
 ```console
