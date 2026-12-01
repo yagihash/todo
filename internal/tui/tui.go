@@ -41,7 +41,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if paste, ok := msg.(tea.PasteMsg); ok {
 		if m.inputOn {
 			m.message = ""
-			m.input = append(m.input, []rune(paste.Content)...)
+			m.input = append(m.input, dropControls(paste.Content)...)
 		}
 		return m, nil
 	}
@@ -91,9 +91,7 @@ func (m Model) updateInput(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.input = m.input[:len(m.input)-1]
 		}
 	default:
-		if key.Text != "" {
-			m.input = append(m.input, []rune(key.Text)...)
-		}
+		m.input = append(m.input, dropControls(key.Text)...)
 	}
 	return m, nil
 }
@@ -157,16 +155,43 @@ func (m Model) render() string {
 		if t.Done {
 			box = "[x]"
 		}
-		fmt.Fprintf(&b, "%s %d  %s %s\n", marker, t.ID, box, t.Text)
+		fmt.Fprintf(&b, "%s %d  %s %s\n", marker, t.ID, box, safe(t.Text))
 	}
 	if m.inputOn {
-		b.WriteString(prompt + string(m.input) + "\n")
+		b.WriteString(prompt + safe(string(m.input)) + "\n")
 	}
-	b.WriteString(m.message + "\n")
+	b.WriteString(safe(m.message) + "\n")
 	if m.inputOn {
 		b.WriteString(inputHelp + "\n")
 	} else {
 		b.WriteString(help + "\n")
 	}
 	return b.String()
+}
+
+// isControl reports whether r is a C0 control, DEL or a C1 control.
+func isControl(r rune) bool {
+	return r < 0x20 || (r >= 0x7f && r <= 0x9f)
+}
+
+// safe returns s with each control character replaced by U+FFFD, so that
+// nothing drawn can act on the terminal. s itself is not changed.
+func safe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if isControl(r) {
+			return '\uFFFD'
+		}
+		return r
+	}, s)
+}
+
+// dropControls returns the runes of s without the control characters.
+func dropControls(s string) []rune {
+	var out []rune
+	for _, r := range s {
+		if !isControl(r) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
