@@ -22,6 +22,7 @@ Or run it directly: `go run ./cmd/todo list`.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
 - `todo move ID POS` moves a task to line POS of what `todo list` shows (counted from 1) and prints it. POS must be between 1 and the number of tasks; moving a task to the place it already has changes nothing and is not an error.
 - `todo tui` opens a terminal UI to browse, add, edit and remove tasks.
+- `todo completion SHELL` prints the completion script of `bash`, `zsh` or `fish` (see [Completion](#completion)).
 
 ```console
 $ todo add "buy milk"
@@ -82,6 +83,37 @@ todo: list: --open and --done cannot be used together
 ```
 
 Errors go to standard error with exit code 1. `todo` with no arguments prints the usage and exits with 2.
+
+## Completion
+
+`todo completion SHELL` prints a completion script. It completes the commands,
+the flags of `list`, the shells of `completion`, and the IDs of `done`,
+`remove`, `edit` and `move` (with the text of each task as the hint, where the
+shell shows one). Load it in the shell you use:
+
+```sh
+# bash: add to ~/.bashrc
+source <(todo completion bash)
+
+# zsh: add to ~/.zshrc, after compinit
+autoload -Uz compinit && compinit
+source <(todo completion zsh)
+
+# fish: add to ~/.config/fish/config.fish
+todo completion fish | source
+```
+
+To load it without running `todo` at every start, save the script instead:
+
+```sh
+# zsh: a file named _todo in a directory of $fpath, before compinit
+todo completion zsh > ~/.zfunc/_todo     # and: fpath=(~/.zfunc $fpath)
+
+# fish: fish loads every file of this directory
+todo completion fish > ~/.config/fish/completions/todo.fish
+```
+
+The IDs are read by running `todo` itself, so `todo` must be found in `PATH`.
 
 ## Terminal UI
 
