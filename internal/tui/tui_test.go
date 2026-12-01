@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yagihash/todo/internal/todo"
 )
@@ -145,7 +146,7 @@ func TestEmpty(t *testing.T) {
 func TestUnchanged(t *testing.T) {
 	m, _ := newModel(t, "a")
 	before := m.View().Content
-	next, cmd := m.Update(tea.WindowSizeMsg{Width: 10, Height: 5})
+	next, cmd := m.Update(tea.WindowSizeMsg{Width: 200, Height: 5})
 	next, _ = next.Update(ch('x'))
 	if cmd != nil || next.(Model).View().Content != before {
 		t.Fatal("state changed")
@@ -715,7 +716,7 @@ func sized(t *testing.T, h int, n int) Model {
 		ts = append(ts, "t"+string(rune('a'+i-1)))
 	}
 	m, _ := newModel(t, ts...)
-	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: h})
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 200, Height: h})
 	return next.(Model)
 }
 
@@ -1194,5 +1195,119 @@ func TestSaveFailureKeepsListWhenReloadFails(t *testing.T) {
 	}
 	if got := m.list.Tasks(); len(got) != 2 || got[1].Done {
 		t.Fatalf("tasks = %+v", got)
+	}
+}
+
+func withSize(m Model, w, h int) Model {
+	next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	return next.(Model)
+}
+
+func TestFit(t *testing.T) {
+	tests := []struct {
+		name  string
+		width int
+		line  string
+		want  string
+	}{
+		{"japanese even", 8, "あいうえお", "あいう…"},
+		{"japanese odd", 7, "あいうえお", "あいう…"},
+		{"japanese odd 2", 6, "あいうえお", "あい…"},
+		{"emoji", 5, "ab😀😀😀", "ab😀…"},
+		{"exact", 5, "abcde", "abcde"},
+		{"exact wide", 6, "あいう", "あいう"},
+		{"one over", 4, "abcde", "abc…"},
+		{"combining", 3, "éééé", "éé…"},
+		{"unknown width", 0, "あいうえお", "あいうえお"},
+		{"width 1", 1, "abc", "…"},
+		{"width 2", 2, "あいう", "…"},
+		{"width 3", 3, "あいう", "あ…"},
+	}
+	for _, tt := range tests {
+		m := Model{width: tt.width}
+		if got := m.fit(tt.line); got != tt.want {
+			t.Errorf("%s: fit(%q, %d) = %q, want %q", tt.name, tt.line, tt.width, got, tt.want)
+		}
+	}
+}
+
+func checkWidths(t *testing.T, view string, width int) {
+	t.Helper()
+	for _, line := range strings.Split(strings.TrimSuffix(view, "\n"), "\n") {
+		if w := ansi.StringWidth(line); w > width {
+			t.Errorf("line %q is %d columns, width is %d", line, w, width)
+		}
+	}
+}
+
+func TestViewWidth20(t *testing.T) {
+	m, _ := newModel(t, "買い物に行ってパンと牛乳を買う", "short")
+	m = withSize(m, 20, 10)
+	want := "> 1  [ ] 買い物に行…\n  2  [ ] short\n\nj/k or up/down: mov…\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+	m, _ = press(t, m, ch('a'))
+	m = typeText(t, m, "あいうえおかきくけこさしすせそ")
+	want = "> 1  [ ] 買い物に行…\n  2  [ ] short\nadd> あいうえおかき…\n\nenter: add  esc: ca…\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape}, ch('d'))
+	want = "> 1  [ ] 買い物に行…\n  2  [ ] short\nremove 1 \"買い物に…\ny: remove  any othe…\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+}
+
+func TestViewNarrow(t *testing.T) {
+	long := strings.Repeat("あ😀x", 20)
+	m, _ := newModel(t, long, long, long, long, long, long)
+	for w := 1; w <= 3; w++ {
+		for h := 1; h <= 8; h++ {
+			for _, input := range []bool{false, true} {
+				v := withSize(m, w, h)
+				v.cursor = 3
+				if input {
+					v, _ = press(t, v, ch('a'))
+					v = typeText(t, v, long)
+				}
+				v.message = long
+				out := v.View().Content
+				checkWidths(t, out, w)
+				if n := strings.Count(out, "\n"); n > h {
+					t.Errorf("w=%d h=%d input=%v: %d lines", w, h, input, n)
+				}
+				if !strings.Contains(out, "…") {
+					t.Errorf("w=%d h=%d: no …", w, h)
+				}
+			}
+		}
+	}
+}
+
+func TestViewScrollKeepsHelp(t *testing.T) {
+	long := strings.Repeat("長いテキスト", 10)
+	m, _ := newModel(t, long, long, long, long, long, long, long, long)
+	m = withSize(m, 15, 6)
+	for range 5 {
+		m, _ = press(t, m, down)
+		out := m.View().Content
+		checkWidths(t, out, 15)
+		if n := strings.Count(out, "\n"); n != 6 {
+			t.Fatalf("%d lines, want 6:\n%s", n, out)
+		}
+		if !strings.Contains(out, ">") || !strings.HasSuffix(out, "j/k or up/down…\n") {
+			t.Fatalf("cursor or help missing:\n%s", out)
+		}
+	}
+}
+
+func TestViewWindowTallerThanList(t *testing.T) {
+	m, _ := newModel(t, "あいうえお")
+	m = withSize(m, 10, 30)
+	want := "> 1  [ ] …\n\nj/k or up…\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
 	}
 }

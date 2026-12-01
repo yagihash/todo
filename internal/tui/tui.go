@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yagihash/todo/internal/todo"
 )
@@ -386,6 +387,17 @@ func (m *Model) scroll() {
 	}
 }
 
+// fit cuts line to the width of the terminal, counted in columns, and ends a
+// cut line with "…". A wide character takes two columns and a combining one
+// none; a character is never cut in the middle. Width 0 (not known yet)
+// cuts nothing.
+func (m Model) fit(line string) string {
+	if m.width <= 0 {
+		return line
+	}
+	return ansi.Truncate(line, m.width, "…")
+}
+
 func (m Model) render() string {
 	m.scroll()
 	var lines []string
@@ -398,10 +410,10 @@ func (m Model) render() string {
 	}
 	if rows < 0 || rows > 0 {
 		if len(tasks) == 0 {
-			lines = append(lines, "No tasks.")
+			lines = append(lines, m.fit("No tasks."))
 		}
 		if start > 0 && rows >= 3 {
-			lines = append(lines, fmt.Sprintf("↑ %d more", start))
+			lines = append(lines, m.fit(fmt.Sprintf("↑ %d more", start)))
 		}
 		for i := start; i < end; i++ {
 			t := tasks[i]
@@ -412,10 +424,10 @@ func (m Model) render() string {
 			if t.Done {
 				box = "[x]"
 			}
-			lines = append(lines, fmt.Sprintf("%s %d  %s %s", marker, t.ID, box, todo.Safe(t.Text)))
+			lines = append(lines, m.fit(fmt.Sprintf("%s %d  %s %s", marker, t.ID, box, todo.Safe(t.Text))))
 		}
 		if end < len(tasks) && rows >= 3 {
-			lines = append(lines, fmt.Sprintf("↓ %d more", len(tasks)-end))
+			lines = append(lines, m.fit(fmt.Sprintf("↓ %d more", len(tasks)-end)))
 		}
 	}
 	pr, hp := addPrompt, addHelp
@@ -424,15 +436,15 @@ func (m Model) render() string {
 	}
 	var tail []string
 	if m.inputOn {
-		tail = append(tail, pr+todo.Safe(string(m.input)))
+		tail = append(tail, m.fit(pr+todo.Safe(string(m.input))))
 	}
-	tail = append(tail, todo.Safe(m.message))
+	tail = append(tail, m.fit(todo.Safe(m.message)))
 	if m.inputOn {
-		tail = append(tail, hp)
+		tail = append(tail, m.fit(hp))
 	} else if m.removing {
-		tail = append(tail, removeHelp)
+		tail = append(tail, m.fit(removeHelp))
 	} else {
-		tail = append(tail, help)
+		tail = append(tail, m.fit(help))
 	}
 	if m.height > 0 && len(tail) > m.height {
 		tail = tail[len(tail)-m.height:] // too small for everything: keep the last lines
