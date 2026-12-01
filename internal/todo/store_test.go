@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -329,6 +330,9 @@ func TestSaveErrorNamesPathAndTarget(t *testing.T) {
 }
 
 func TestSaveSyncDirError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Save does not sync the directory on Windows")
+	}
 	old := syncDirFunc
 	syncDirFunc = func(string) error { return errors.New("boom") }
 	defer func() { syncDirFunc = old }()
