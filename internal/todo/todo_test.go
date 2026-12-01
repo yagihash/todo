@@ -202,9 +202,9 @@ func TestIDsAfterRemove(t *testing.T) {
 		{"last", 3, false, 4},
 		{"first, reloaded", 1, true, 4},
 		{"middle, reloaded", 2, true, 4},
-		// The file keeps no counter: Load starts after the largest ID left, so
-		// the ID of a removed last task is given out again after a reload.
-		{"last, reloaded", 3, true, 3},
+		// The file keeps the counter, so the ID of a removed last task is not
+		// given out again after a reload.
+		{"last, reloaded", 3, true, 4},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
