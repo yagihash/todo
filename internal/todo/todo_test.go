@@ -50,6 +50,7 @@ func TestAdd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var l List
+			added := 0 // position of the next task in tt.want
 			for i, text := range tt.texts {
 				var wantErr error
 				if i < len(tt.wantErr) {
@@ -59,9 +60,16 @@ func TestAdd(t *testing.T) {
 				if !errors.Is(err, wantErr) {
 					t.Fatalf("Add(%q) error = %v, want %v", text, err, wantErr)
 				}
-				if err == nil && got != tt.want[got.ID-1] {
-					t.Errorf("Add(%q) = %+v, want %+v", text, got, tt.want[got.ID-1])
+				if err != nil {
+					continue
 				}
+				if added >= len(tt.want) {
+					t.Fatalf("Add(%q) = %+v, but no more tasks are expected", text, got)
+				}
+				if got != tt.want[added] {
+					t.Errorf("Add(%q) = %+v, want %+v", text, got, tt.want[added])
+				}
+				added++
 			}
 			if got := l.Tasks(); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Tasks() = %+v, want %+v", got, tt.want)
