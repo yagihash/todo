@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// ErrEmptyText is returned by Add when the text is empty or only white space.
+// ErrEmptyText is returned by Add and Edit when the text is empty or only white space.
 var ErrEmptyText = errors.New("text is empty")
 
 // ErrNotFound is returned when no task has the given ID.
@@ -53,4 +53,36 @@ func (l *List) Done(id int) error {
 		}
 	}
 	return fmt.Errorf("task %d: %w", id, ErrNotFound)
+}
+
+// Remove deletes the task with the given ID and returns it. The ID is not given
+// to a later task of this list: Add keeps counting after the largest ID ever
+// given. The file format keeps no such counter, so after Save and Load the
+// next ID is derived from the tasks left; removing the task with the largest
+// ID lets a later Load hand that ID out again.
+func (l *List) Remove(id int) (Task, error) {
+	for i, t := range l.tasks {
+		if t.ID == id {
+			l.tasks = append(l.tasks[:i], l.tasks[i+1:]...)
+			return t, nil
+		}
+	}
+	return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+}
+
+// Edit replaces the text of the task with the given ID and returns the task.
+// The text is trimmed and must not be empty (ErrEmptyText). The done flag is
+// kept.
+func (l *List) Edit(id int, text string) (Task, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return Task{}, ErrEmptyText
+	}
+	for i := range l.tasks {
+		if l.tasks[i].ID == id {
+			l.tasks[i].Text = text
+			return l.tasks[i], nil
+		}
+	}
+	return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 }

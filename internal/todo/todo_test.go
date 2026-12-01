@@ -2,6 +2,7 @@ package todo
 
 import (
 	"errors"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -136,5 +137,140 @@ func TestEmptyList(t *testing.T) {
 	var l List
 	if got := l.Tasks(); len(got) != 0 {
 		t.Errorf("Tasks() = %+v, want empty", got)
+	}
+}
+
+func threeTasks(t *testing.T) *List {
+	t.Helper()
+	var l List
+	for _, text := range []string{"a", "b", "c"} {
+		if _, err := l.Add(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &l
+}
+
+func TestRemove(t *testing.T) {
+	tests := []struct {
+		name     string
+		id       int
+		wantTask Task
+		wantErr  error
+		want     []Task
+	}{
+		{"first", 1, Task{1, "a", false}, nil, []Task{{2, "b", false}, {3, "c", false}}},
+		{"middle", 2, Task{2, "b", false}, nil, []Task{{1, "a", false}, {3, "c", false}}},
+		{"last", 3, Task{3, "c", false}, nil, []Task{{1, "a", false}, {2, "b", false}}},
+		{"unknown", 4, Task{}, ErrNotFound, []Task{{1, "a", false}, {2, "b", false}, {3, "c", false}}},
+		{"zero", 0, Task{}, ErrNotFound, []Task{{1, "a", false}, {2, "b", false}, {3, "c", false}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := threeTasks(t)
+			got, err := l.Remove(tt.id)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Remove(%d) error = %v, want %v", tt.id, err, tt.wantErr)
+			}
+			if got != tt.wantTask {
+				t.Errorf("Remove(%d) = %+v, want %+v", tt.id, got, tt.wantTask)
+			}
+			if tasks := l.Tasks(); !reflect.DeepEqual(tasks, tt.want) {
+				t.Errorf("Tasks() = %+v, want %+v", tasks, tt.want)
+			}
+		})
+	}
+}
+
+func TestRemoveNotFoundMessage(t *testing.T) {
+	l := threeTasks(t)
+	_, err := l.Remove(9)
+	if err == nil || err.Error() != "task 9: not found" {
+		t.Errorf("Remove(9) error = %v, want %q", err, "task 9: not found")
+	}
+}
+
+func TestIDsAfterRemove(t *testing.T) {
+	tests := []struct {
+		name   string
+		remove int
+		reload bool
+		wantID int
+	}{
+		{"first", 1, false, 4},
+		{"middle", 2, false, 4},
+		{"last", 3, false, 4},
+		{"first, reloaded", 1, true, 4},
+		{"middle, reloaded", 2, true, 4},
+		// The file keeps no counter: Load starts after the largest ID left, so
+		// the ID of a removed last task is given out again after a reload.
+		{"last, reloaded", 3, true, 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := threeTasks(t)
+			if _, err := l.Remove(tt.remove); err != nil {
+				t.Fatal(err)
+			}
+			if tt.reload {
+				path := filepath.Join(t.TempDir(), "todos.json")
+				if err := l.Save(path); err != nil {
+					t.Fatal(err)
+				}
+				var err error
+				if l, err = Load(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := l.Add("new")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ID != tt.wantID {
+				t.Errorf("Add after Remove(%d) got ID %d, want %d", tt.remove, got.ID, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestEdit(t *testing.T) {
+	tests := []struct {
+		name     string
+		id       int
+		text     string
+		wantTask Task
+		wantErr  error
+		want     []Task
+	}{
+		{"change", 1, "x", Task{1, "x", false}, nil, []Task{{1, "x", false}, {2, "b", true}}},
+		{"trimmed", 1, "  x y \t", Task{1, "x y", false}, nil, []Task{{1, "x y", false}, {2, "b", true}}},
+		{"keeps done", 2, "x", Task{2, "x", true}, nil, []Task{{1, "a", false}, {2, "x", true}}},
+		{"empty", 1, "", Task{}, ErrEmptyText, []Task{{1, "a", false}, {2, "b", true}}},
+		{"white space", 2, " \t\n", Task{}, ErrEmptyText, []Task{{1, "a", false}, {2, "b", true}}},
+		{"unknown", 3, "x", Task{}, ErrNotFound, []Task{{1, "a", false}, {2, "b", true}}},
+		{"unknown and empty", 3, "", Task{}, ErrEmptyText, []Task{{1, "a", false}, {2, "b", true}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var l List
+			for _, text := range []string{"a", "b"} {
+				if _, err := l.Add(text); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := l.Done(2); err != nil {
+				t.Fatal(err)
+			}
+			got, err := l.Edit(tt.id, tt.text)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Edit(%d, %q) error = %v, want %v", tt.id, tt.text, err, tt.wantErr)
+			}
+			if got != tt.wantTask {
+				t.Errorf("Edit(%d, %q) = %+v, want %+v", tt.id, tt.text, got, tt.wantTask)
+			}
+			if tasks := l.Tasks(); !reflect.DeepEqual(tasks, tt.want) {
+				t.Errorf("Tasks() = %+v, want %+v", tasks, tt.want)
+			}
+		})
 	}
 }
