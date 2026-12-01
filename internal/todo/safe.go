@@ -10,18 +10,13 @@ func IsControl(r rune) bool {
 	return r < 0x20 || (r >= 0x7f && r <= 0x9f)
 }
 
-// isInvisible reports whether r is a bidirectional control or a format
-// character that can reorder or hide how a line looks.
+// isInvisible reports whether r is a format character (Unicode category Cf):
+// bidirectional controls, joiners, soft hyphen, invisible operators, tag
+// characters and the like, which can reorder or hide how a line looks. The
+// combining grapheme joiner (U+034F) and the unassigned
+// U+E0000 of the tag block are not Cf but are treated the same.
 func isInvisible(r rune) bool {
-	switch {
-	case r >= 0x202A && r <= 0x202E, // embeddings and overrides
-		r >= 0x2066 && r <= 0x2069,            // isolates
-		r == 0x200E, r == 0x200F, r == 0x061C, // direction marks
-		r >= 0x200B && r <= 0x200D, // zero width space, ZWNJ, ZWJ
-		r == 0x2060, r == 0xFEFF:   // word joiner, BOM
-		return true
-	}
-	return false
+	return r == 0x034F || (r >= 0xE0000 && r <= 0xE007F) || unicode.Is(unicode.Cf, r)
 }
 
 // joinsEmoji reports whether a zero width joiner between prev and next is
@@ -32,22 +27,46 @@ func joinsEmoji(prev, next rune) bool {
 		unicode.Is(unicode.So, next)
 }
 
-// Safe returns s with each control character and each bidirectional or
-// invisible format character replaced by U+FFFD, so that nothing printed can
+// unsafeAt reports whether rs[i] is a control character or a bidirectional or
+// invisible format character (see isInvisible) that Safe replaces. A zero width joiner that
+// joins two emoji is not.
+func unsafeAt(rs []rune, i int) bool {
+	r := rs[i]
+	switch {
+	case IsControl(r):
+		return true
+	case r == 0x200D && i > 0 && i+1 < len(rs) && joinsEmoji(rs[i-1], rs[i+1]):
+		return false
+	}
+	return isInvisible(r)
+}
+
+// Safe returns s with each control character and each invisible format
+// character (category Cf, U+034F and the tag block) replaced by U+FFFD, so
+// that nothing printed can
 // act on the terminal or change how a line looks. A zero width joiner that
 // joins two emoji is kept. s itself is not changed.
 func Safe(s string) string {
 	rs := []rune(s)
 	var b strings.Builder
 	for i, r := range rs {
-		switch {
-		case IsControl(r):
-			r = '�'
-		case r == 0x200D && i > 0 && i+1 < len(rs) && joinsEmoji(rs[i-1], rs[i+1]):
-		case isInvisible(r):
-			r = '�'
+		if unsafeAt(rs, i) {
+			r = '\uFFFD'
 		}
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// Strip returns the runes of s without the characters that Safe would
+// replace, so that input never holds what could not be drawn as it is.
+func Strip(s string) []rune {
+	rs := []rune(s)
+	out := make([]rune, 0, len(rs))
+	for i, r := range rs {
+		if !unsafeAt(rs, i) {
+			out = append(out, r)
+		}
+	}
+	return out
 }

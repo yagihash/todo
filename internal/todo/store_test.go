@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -141,9 +142,8 @@ func TestLoadChecksIDs(t *testing.T) {
 		{"zero", `[{"id":0,"text":"a","done":false}]`, "task 1"},
 		{"negative", `[{"id":1,"text":"a","done":false},{"id":-3,"text":"b","done":false}]`, "task 2"},
 		{"duplicate", `[{"id":1,"text":"a","done":false},{"id":1,"text":"b","done":false}]`, "duplicate ID 1 (same as task 1)"},
-		{"duplicate apart", `[{"id":1,"text":"a","done":false},{"id":2,"text":"b","done":false},{"id":1,"text":"c","done":false}]`, "task 3: duplicate ID 1 (same as task 1) and out of order (not greater than the previous ID 2)"},
-		{"out of order", `[{"id":2,"text":"a","done":false},{"id":1,"text":"b","done":false}]`, "task 2: ID 1 is not greater than the previous ID 2"},
-		{"decreasing", `[{"id":3,"text":"a","done":false},{"id":2,"text":"b","done":false}]`, "task 2: ID 2 is not greater than the previous ID 3"},
+		{"duplicate apart", `[{"id":1,"text":"a","done":false},{"id":2,"text":"b","done":false},{"id":1,"text":"c","done":false}]`, "task 3: duplicate ID 1 (same as task 1)"},
+		{"out of order", `[{"id":3,"text":"a","done":false},{"id":1,"text":"b","done":false},{"id":2,"text":"c","done":false}]`, ""},
 		{"gaps", `[{"id":2,"text":"a","done":false},{"id":5,"text":"b","done":true},{"id":9,"text":"c","done":false}]`, ""},
 	}
 	for _, tt := range tests {
@@ -329,6 +329,9 @@ func TestSaveErrorNamesPathAndTarget(t *testing.T) {
 }
 
 func TestSaveSyncDirError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Save does not sync the directory on Windows")
+	}
 	old := syncDirFunc
 	syncDirFunc = func(string) error { return errors.New("boom") }
 	defer func() { syncDirFunc = old }()
@@ -456,5 +459,103 @@ func TestLoadNewFormatValid(t *testing.T) {
 	}
 	if task, _ := l.Add("b"); task.ID != 10 {
 		t.Errorf("ID = %d, want 10", task.ID)
+	}
+}
+
+func ids(l *List) []int {
+	var out []int
+	for _, t := range l.Tasks() {
+		out = append(out, t.ID)
+	}
+	return out
+}
+
+func TestLoadKeepsFileOrder(t *testing.T) {
+	for name, data := range map[string]string{
+		"old array": `[{"id":3,"text":"a","done":false},{"id":1,"text":"b","done":true},{"id":2,"text":"c","done":false}]`,
+		"object":    `{"next_id":4,"tasks":[{"id":3,"text":"a","done":false},{"id":1,"text":"b","done":true},{"id":2,"text":"c","done":false}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, err := Load(writeFile(t, data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ids(l); !reflect.DeepEqual(got, []int{3, 1, 2}) {
+				t.Errorf("IDs = %v, want [3 1 2]", got)
+			}
+			if task, _ := l.Add("d"); task.ID != 4 {
+				t.Errorf("ID = %d, want 4", task.ID)
+			}
+			if got := ids(l); !reflect.DeepEqual(got, []int{3, 1, 2, 4}) {
+				t.Errorf("IDs after Add = %v, want [3 1 2 4]", got)
+			}
+		})
+	}
+}
+
+func TestOldFormatOutOfOrderNextID(t *testing.T) {
+	l, err := Load(writeFile(t, `[{"id":5,"text":"a","done":false},{"id":2,"text":"b","done":false}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task, _ := l.Add("c"); task.ID != 6 {
+		t.Errorf("ID = %d, want 6", task.ID)
+	}
+}
+
+func TestOldFormatIncreasingSameList(t *testing.T) {
+	l, err := Load(writeFile(t, `[{"id":2,"text":"a","done":false},{"id":5,"text":"b","done":true}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Task{{ID: 2, Text: "a"}, {ID: 5, Text: "b", Done: true}}
+	if !reflect.DeepEqual(l.Tasks(), want) {
+		t.Errorf("Tasks() = %+v, want %+v", l.Tasks(), want)
+	}
+}
+
+func TestMoveSaveLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	l := &List{}
+	for _, s := range []string{"a", "b", "c"} {
+		l.Add(s)
+	}
+	if _, err := l.Move(3, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Tasks(), l.Tasks()) || !reflect.DeepEqual(ids(got), []int{3, 1, 2}) {
+		t.Errorf("Tasks() = %+v, want %+v (IDs 3 1 2)", got.Tasks(), l.Tasks())
+	}
+	if task, _ := got.Add("d"); task.ID != 4 {
+		t.Errorf("ID = %d, want 4", task.ID)
+	}
+	if got := ids(got); !reflect.DeepEqual(got, []int{3, 1, 2, 4}) {
+		t.Errorf("IDs = %v, want [3 1 2 4]", got)
+	}
+}
+
+func TestMoveRemoveKeepsNextID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	l := &List{}
+	l.Add("a")
+	l.Add("b")
+	l.Move(2, 1)
+	l.Remove(2)
+	if err := l.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task, _ := got.Add("c"); task.ID != 3 {
+		t.Errorf("ID = %d, want 3", task.ID)
 	}
 }

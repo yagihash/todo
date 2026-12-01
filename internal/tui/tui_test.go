@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -43,6 +44,9 @@ func newModel(t *testing.T, texts ...string) (Model, string) {
 		}
 	}
 	path := filepath.Join(t.TempDir(), "todo.json")
+	if err := l.Save(path); err != nil {
+		t.Fatal(err)
+	}
 	return New(l, path), path
 }
 
@@ -129,8 +133,8 @@ func TestEmpty(t *testing.T) {
 	if cmd != nil || m.cursor != 0 {
 		t.Fatalf("cursor = %d, cmd = %v", m.cursor, cmd)
 	}
-	if _, err := os.Stat(path); err == nil {
-		t.Fatal("file was written")
+	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
+		t.Fatalf("file changed: %q", got)
 	}
 	want := "No tasks.\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
@@ -254,8 +258,8 @@ func TestInputEscape(t *testing.T) {
 	if m.inputOn || m.View().Content != before {
 		t.Fatalf("not restored: %q", m.View().Content)
 	}
-	if _, err := os.Stat(path); err == nil {
-		t.Fatal("file was written")
+	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
+		t.Fatalf("file changed: %q", got)
 	}
 	m, _ = press(t, m, ch('a'))
 	if len(m.input) != 0 {
@@ -275,8 +279,8 @@ func TestInputEmpty(t *testing.T) {
 	if len(m.list.Tasks()) != 1 {
 		t.Fatal("task added")
 	}
-	if _, err := os.Stat(path); err == nil {
-		t.Fatal("file was written")
+	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
+		t.Fatalf("file changed: %q", got)
 	}
 }
 
@@ -459,8 +463,8 @@ func TestEditEscape(t *testing.T) {
 	if m.inputOn || m.editing || m.View().Content != before {
 		t.Fatalf("not restored: %q", m.View().Content)
 	}
-	if _, err := os.Stat(path); err == nil {
-		t.Fatal("file was written")
+	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
+		t.Fatalf("file changed: %q", got)
 	}
 	m, _ = press(t, m, ch('a'))
 	if m.editing || len(m.input) != 0 {
@@ -480,8 +484,8 @@ func TestEditEmpty(t *testing.T) {
 	if m.list.Tasks()[0].Text != "a" {
 		t.Fatal("task changed")
 	}
-	if _, err := os.Stat(path); err == nil {
-		t.Fatal("file was written")
+	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
+		t.Fatalf("file changed: %q", got)
 	}
 }
 
@@ -510,8 +514,8 @@ func TestEditOnEmptyList(t *testing.T) {
 	if cmd != nil || m.inputOn {
 		t.Fatal("edit mode on an empty list")
 	}
-	if _, err := os.Stat(path); err == nil {
-		t.Fatal("file was written")
+	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
+		t.Fatalf("file changed: %q", got)
 	}
 }
 
@@ -559,8 +563,8 @@ func TestRemoveCancel(t *testing.T) {
 		if m.removing || m.cursor != 0 || !slices.Equal(texts(m), []string{"a", "b"}) {
 			t.Fatalf("key %v: removing = %v, cursor = %d, tasks = %q", key, m.removing, m.cursor, texts(m))
 		}
-		if _, err := os.Stat(path); err == nil {
-			t.Fatal("file was written")
+		if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
+			t.Fatalf("file changed: %q", got)
 		}
 	}
 }
@@ -603,8 +607,8 @@ func TestRemoveOnEmptyList(t *testing.T) {
 	if cmd != nil || m.removing || m.message != "" {
 		t.Fatal("remove mode on an empty list")
 	}
-	if _, err := os.Stat(path); err == nil {
-		t.Fatal("file was written")
+	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
+		t.Fatalf("file changed: %q", got)
 	}
 }
 
@@ -703,7 +707,6 @@ func TestScrollBottom(t *testing.T) {
 	m := sized(t, 6, 10)
 	m, _ = press(t, m, ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'))
 	want := "↑ 7 more\n  8  [ ] th\n  9  [ ] ti\n> 10  [ ] tj\n\n" + help + "\n"
-	want = "↑ 7 more\n  8  [ ] th\n  9  [ ] ti\n> 10  [ ] tj\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -785,6 +788,143 @@ func TestScrollRemoveShrinks(t *testing.T) {
 	}
 }
 
+// other does what another process does: it runs fn on the file under the lock.
+func other(t *testing.T, path string, fn func(*todo.List) error) {
+	t.Helper()
+	if err := todo.Update(path, fn); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoveGone(t *testing.T) {
+	m, path := newModel(t, "a", "b", "c")
+	m, _ = press(t, m, ch('j'), ch('d'))
+	other(t, path, func(l *todo.List) error { _, err := l.Remove(2); return err })
+	m, _ = press(t, m, ch('y'))
+	if m.message != "task 2 is gone" || m.removing {
+		t.Fatalf("message = %q, removing = %v", m.message, m.removing)
+	}
+	if got := texts(m); !slices.Equal(got, []string{"a", "c"}) || m.cursor != 1 {
+		t.Fatalf("tasks = %q, cursor = %d", got, m.cursor)
+	}
+}
+
+func TestEditGone(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	m, _ = press(t, m, ch('j'), ch('e'))
+	other(t, path, func(l *todo.List) error { _, err := l.Remove(2); return err })
+	m, _ = press(t, m, ch('x'), enter)
+	if m.message != "task 2 is gone" || m.inputOn {
+		t.Fatalf("message = %q, inputOn = %v", m.message, m.inputOn)
+	}
+	if got := texts(m); !slices.Equal(got, []string{"a"}) || m.cursor != 0 {
+		t.Fatalf("tasks = %q, cursor = %d", got, m.cursor)
+	}
+}
+
+func TestToggleGone(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	m, _ = press(t, m, ch('j'))
+	other(t, path, func(l *todo.List) error { _, err := l.Remove(2); return err })
+	m, _ = press(t, m, space)
+	if m.message != "task 2 is gone" || !slices.Equal(texts(m), []string{"a"}) || m.cursor != 0 {
+		t.Fatalf("message = %q, tasks = %q, cursor = %d", m.message, texts(m), m.cursor)
+	}
+}
+
+func TestKeepsOtherProcessAdd(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	other(t, path, func(l *todo.List) error { _, err := l.Add("c"); return err })
+	m, _ = press(t, m, ch('j'), space)
+	if got := texts(m); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("screen = %q", got)
+	}
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("file = %q", got)
+	}
+	if m.cursor != 1 || !m.list.Tasks()[1].Done {
+		t.Fatalf("cursor = %d, tasks = %+v", m.cursor, m.list.Tasks())
+	}
+}
+
+func TestCursorByIDAfterReload(t *testing.T) {
+	m, path := newModel(t, "a", "b", "c")
+	m, _ = press(t, m, ch('j'), ch('j'))
+	other(t, path, func(l *todo.List) error { _, err := l.Remove(1); return err })
+	m, _ = press(t, m, space)
+	if m.cursor != 1 || m.list.Tasks()[m.cursor].ID != 3 {
+		t.Fatalf("cursor = %d, tasks = %+v", m.cursor, m.list.Tasks())
+	}
+}
+
+func TestAddAfterOtherProcessAdd(t *testing.T) {
+	m, path := newModel(t, "a")
+	other(t, path, func(l *todo.List) error { _, err := l.Add("b"); return err })
+	m, _ = press(t, m, ch('a'))
+	m = typeText(t, m, "c")
+	m, _ = press(t, m, enter)
+	if got := texts(m); !slices.Equal(got, []string{"a", "b", "c"}) || m.cursor != 2 {
+		t.Fatalf("screen = %q, cursor = %d", got, m.cursor)
+	}
+}
+
+func TestLockedKeepsScreen(t *testing.T) {
+	old := todo.LockTimeout
+	todo.LockTimeout = 20 * time.Millisecond
+	defer func() { todo.LockTimeout = old }()
+	m, path := newModel(t, "a", "b")
+	other(t, path, func(l *todo.List) error {
+		// The lock is held here: every key of the TUI times out.
+		m, _ = press(t, m, ch('j'), space)
+		if m.message != lockedMessage || m.list.Tasks()[1].Done || m.cursor != 1 {
+			t.Errorf("toggle: message = %q, tasks = %+v", m.message, m.list.Tasks())
+		}
+		m, _ = press(t, m, ch('e'), ch('x'), enter)
+		if m.message != lockedMessage || !m.inputOn || string(m.input) != "bx" {
+			t.Errorf("edit: message = %q, inputOn = %v, input = %q", m.message, m.inputOn, string(m.input))
+		}
+		m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape}, ch('d'), ch('y'))
+		if m.message != lockedMessage || !m.removing || len(m.list.Tasks()) != 2 {
+			t.Errorf("remove: message = %q, removing = %v", m.message, m.removing)
+		}
+		return nil
+	})
+}
+
+func TestInputDropsBidiAndInvisible(t *testing.T) {
+	bad := "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u061c\u200b\u200c\u200d\u2060\ufeff\u00ad\u034f\u180e\u2061\U000e0020"
+	for _, tc := range []struct {
+		name  string
+		paste bool
+	}{{"paste", true}, {"typed", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, path := newModel(t)
+			m, _ = press(t, m, ch('a'))
+			var msg tea.Msg = tea.KeyPressMsg{Code: 'b', Text: "b" + bad + "c"}
+			if tc.paste {
+				msg = tea.PasteMsg{Content: "b" + bad + "c"}
+			}
+			next, _ := m.Update(msg)
+			_, _ = press(t, next.(Model), enter)
+			if got := loadTexts(t, path); !slices.Equal(got, []string{"bc"}) {
+				t.Fatalf("saved = %q", got)
+			}
+		})
+	}
+}
+
+func TestInputKeepsEmojiJoinerAndJapanese(t *testing.T) {
+	const text = "買い物 👨‍👩‍👧 milk"
+	m, path := newModel(t)
+	m, _ = press(t, m, ch('a'))
+	next, _ := m.Update(tea.PasteMsg{Content: text})
+	_, _ = press(t, next.(Model), enter)
+	if got := loadTexts(t, path); !slices.Equal(got, []string{text}) {
+		t.Fatalf("saved = %q", got)
+
+	}
+}
+
 func TestSaveFailedMessage(t *testing.T) {
 	err := errors.New("boom")
 	if got, want := saveFailedMessage(err, nil), "could not save: boom; showing the list as it is in the file"; got != want {
@@ -800,7 +940,7 @@ func TestSaveFailedMessage(t *testing.T) {
 // replaced by another process with x, y, and in which saving fails because the
 // directory of the file cannot be written. It skips the test where that
 // cannot be made to happen (root, or a file system that ignores the mode).
-func changedElsewhere(t *testing.T) (Model, string) {
+func changedElsewhere(t *testing.T) Model {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "d")
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -813,13 +953,13 @@ func changedElsewhere(t *testing.T) (Model, string) {
 			t.Fatal(err)
 		}
 	}
-	other := &todo.List{}
+	elsewhere := &todo.List{}
 	for _, s := range []string{"x", "y"} {
-		if _, err := other.Add(s); err != nil {
+		if _, err := elsewhere.Add(s); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := other.Save(path); err != nil {
+	if err := elsewhere.Save(path); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(dir, 0o500); err != nil {
@@ -830,7 +970,7 @@ func changedElsewhere(t *testing.T) (Model, string) {
 		f.Close()
 		t.Skip("the directory is writable in spite of its mode (root?)")
 	}
-	return m, path
+	return m
 }
 
 func TestSaveFailureShowsFile(t *testing.T) {
@@ -838,23 +978,22 @@ func TestSaveFailureShowsFile(t *testing.T) {
 	ops := []struct {
 		name   string
 		keys   []tea.KeyPressMsg
-		cursor int
-		want   []string
+		cursor int // line 2 of a, b, c, clamped to the file's two lines, or line 0
 	}{
-		{"toggle", []tea.KeyPressMsg{down, down, space}, 1, []string{"x", "y"}},
-		{"add", []tea.KeyPressMsg{ch('a'), ch('n'), enter}, 0, []string{"x", "y"}},
-		{"edit", []tea.KeyPressMsg{ch('e'), ch('n'), enter}, 0, []string{"x", "y"}},
-		{"remove", []tea.KeyPressMsg{down, down, ch('d'), ch('y')}, 1, []string{"x", "y"}},
+		{"toggle", []tea.KeyPressMsg{down, down, space}, 1},
+		{"add", []tea.KeyPressMsg{ch('a'), ch('n'), enter}, 0},
+		{"edit", []tea.KeyPressMsg{ch('e'), ch('n'), enter}, 0},
+		{"remove", []tea.KeyPressMsg{down, down, ch('d'), ch('y')}, 1},
 	}
 	for _, op := range ops {
 		t.Run(op.name, func(t *testing.T) {
-			m, _ := changedElsewhere(t)
+			m := changedElsewhere(t)
 			m, _ = press(t, m, op.keys...)
 			if !strings.HasPrefix(m.message, "could not save: ") || !strings.HasSuffix(m.message, suffix) {
 				t.Fatalf("message = %q", m.message)
 			}
-			if got := texts(m); !slices.Equal(got, op.want) {
-				t.Fatalf("tasks = %q, want %q", got, op.want)
+			if got := texts(m); !slices.Equal(got, []string{"x", "y"}) {
+				t.Fatalf("tasks = %q", got)
 			}
 			if m.cursor != op.cursor {
 				t.Fatalf("cursor = %d, want %d", m.cursor, op.cursor)
@@ -863,6 +1002,18 @@ func TestSaveFailureShowsFile(t *testing.T) {
 				t.Fatalf("View = %q", m.View().Content)
 			}
 		})
+	}
+}
+
+func TestSaveFailureCursorLine(t *testing.T) {
+	m := changedElsewhere(t)
+	m, _ = press(t, m, down, space) // line 1 of a, b, c; the file has x, y
+	if m.cursor != 1 {
+		t.Fatalf("cursor = %d, want 1", m.cursor)
+	}
+	m, _ = press(t, m, ch('j')) // the list has only two lines: stays on the last
+	if m.cursor != 1 {
+		t.Fatalf("cursor = %d, want 1", m.cursor)
 	}
 }
 

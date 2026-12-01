@@ -14,8 +14,9 @@ Or run it directly: `go run ./cmd/todo list`.
 ## Commands
 
 - `todo add TEXT...` adds a task and prints it.
-- `todo list` prints all tasks in ID order, then a summary line such as `3 tasks, 1 done` (nothing at all when there are no tasks). The IDs are right-aligned to the width of the largest ID printed.
+- `todo list` prints all tasks in the order of the list (ID order unless tasks were moved), then a summary line such as `3 tasks, 1 done` (nothing at all when there are no tasks). The IDs are right-aligned to the width of the largest ID printed.
   `todo list --open` prints only the tasks that are not done and `todo list --done` only the done ones, in the same order and without the summary line; nothing is printed when none match. The two flags cannot be combined.
+  `todo list --no-summary` leaves out the summary line, so that a script can read one task per line (`todo list --no-summary | wc -l` counts the tasks); it can be combined with `--open` or `--done`, which never print it.
 - `todo done ID` marks a task as done and prints it.
 - `todo remove ID` removes a task and prints it.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
@@ -96,6 +97,17 @@ example `{"next_id": 3, "tasks": [...]}`. The counter is kept so that the ID of
 a removed task is never given to a new one, also across runs. A file in the old
 format (a plain array of tasks) is still read and is upgraded the next time the
 list is saved.
+
+## Several processes at once
+
+Several `todo` processes may be used at the same time, for example `todo add`
+in two terminals while `todo tui` is open. `add`, `done`, `remove` and `edit`
+take a lock on a file next to the list (`todos.json.lock`) for their whole
+read, change and save, so no update is lost. `todo list` does not wait for the
+lock and never sees a half-written file. If the lock is not free after 5
+seconds, the command prints an error and exits with 1, and the list is not
+changed. On Windows the lock does nothing, so there simultaneous changes may
+still be lost.
 
 ## Development
 

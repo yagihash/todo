@@ -39,15 +39,19 @@ func TestWorkflow(t *testing.T) {
 
 func TestListSummary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "todos.json")
-	runCmd(t, path, "add", "a")
-	_, out, _ := runCmd(t, path, "list")
-	if want := "1  [ ] a\n1 task, 0 done\n"; out != want {
-		t.Fatalf("out=%q want %q", out, want)
+	if code, _, errs := runCmd(t, path, "add", "a"); code != 0 {
+		t.Fatalf("add: code=%d stderr=%q", code, errs)
 	}
-	runCmd(t, path, "done", "1")
-	_, out, _ = runCmd(t, path, "list")
-	if want := "1  [x] a\n1 task, 1 done\n"; out != want {
-		t.Fatalf("out=%q want %q", out, want)
+	code, out, _ := runCmd(t, path, "list")
+	if want := "1  [ ] a\n1 task, 0 done\n"; code != 0 || out != want {
+		t.Fatalf("list: code=%d out=%q want %q", code, out, want)
+	}
+	if code, _, errs := runCmd(t, path, "done", "1"); code != 0 {
+		t.Fatalf("done: code=%d stderr=%q", code, errs)
+	}
+	code, out, _ = runCmd(t, path, "list")
+	if want := "1  [x] a\n1 task, 1 done\n"; code != 0 || out != want {
+		t.Fatalf("list: code=%d out=%q want %q", code, out, want)
 	}
 }
 
@@ -242,7 +246,9 @@ func TestTUIErrors(t *testing.T) {
 	}
 
 	bad := filepath.Join(t.TempDir(), "bad.json")
-	os.WriteFile(bad, []byte("not json"), 0o644)
+	if err := os.WriteFile(bad, []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if code, _, errs := runCmd(t, bad, "tui"); code != 1 || !strings.HasPrefix(errs, "todo: ") || called {
 		t.Fatalf("bad file: code=%d err=%q called=%v", code, errs, called)
 	}
@@ -337,6 +343,11 @@ func TestListFilters(t *testing.T) {
 		{[]string{"--open"}, 0, "1  [ ] a\n3  [ ] c\n", ""},
 		{[]string{"--done"}, 0, "2  [x] b\n", ""},
 		{[]string{}, 0, "1  [ ] a\n2  [x] b\n3  [ ] c\n3 tasks, 1 done\n", ""},
+		{[]string{"--no-summary"}, 0, "1  [ ] a\n2  [x] b\n3  [ ] c\n", ""},
+		{[]string{"--no-summary", "--open"}, 0, "1  [ ] a\n3  [ ] c\n", ""},
+		{[]string{"--done", "--no-summary"}, 0, "2  [x] b\n", ""},
+		{[]string{"--no-summary", "--open", "--done"}, 1, "", "todo: list: --open and --done cannot be used together\n"},
+		{[]string{"--no-summery"}, 1, "", "todo: list: unknown flag \"--no-summery\"\n"},
 		{[]string{"--open", "--done"}, 1, "", "todo: list: --open and --done cannot be used together\n"},
 		{[]string{"--bogus"}, 1, "", "todo: list: unknown flag \"--bogus\"\n"},
 		{[]string{"--open", "x"}, 1, "", "todo: list: unexpected argument \"x\"\n"},
@@ -349,7 +360,7 @@ func TestListFilters(t *testing.T) {
 	}
 
 	empty := filepath.Join(t.TempDir(), "todos.json")
-	for _, f := range []string{"--open", "--done"} {
+	for _, f := range []string{"--open", "--done", "--no-summary"} {
 		if code, out, errs := runCmd(t, empty, "list", f); code != 0 || out != "" || errs != "" {
 			t.Errorf("empty list %s: code=%d out=%q err=%q", f, code, out, errs)
 		}
@@ -376,8 +387,12 @@ func TestListAlignsIDs(t *testing.T) {
 		t.Errorf("list = %q want %q", out, want)
 	}
 	// Width follows the IDs that are printed.
-	if _, out, _ = runCmd(t, path, "list", "--open"); !strings.HasPrefix(out, "1  [ ] t\n") {
-		t.Errorf("list --open = %q", out)
+	wantOpen := ""
+	for i := 1; i <= 9; i++ {
+		wantOpen += fmt.Sprintf("%d  [ ] t\n", i)
+	}
+	if _, out, _ = runCmd(t, path, "list", "--open"); out != wantOpen {
+		t.Errorf("list --open = %q want %q", out, wantOpen)
 	}
 	if _, out, _ = runCmd(t, path, "list", "--done"); out != "10  [x] t\n" {
 		t.Errorf("list --done = %q", out)
@@ -388,5 +403,30 @@ func TestListAlignsIDs(t *testing.T) {
 	}
 	if _, out, _ = runCmd(t, path, "done", "9"); out != "9  [x] t\n" {
 		t.Errorf("done = %q", out)
+	}
+}
+
+func TestStartDefaultPathError(t *testing.T) {
+	var out, errb bytes.Buffer
+	defaultPath := func() (string, error) {
+		return "", fmt.Errorf("cannot find config dir\x1b[31m\nsecond line")
+	}
+	code := start([]string{"list"}, &out, &errb, defaultPath)
+	if code != 1 || out.String() != "" {
+		t.Fatalf("code=%d out=%q", code, out.String())
+	}
+	got := errb.String()
+	if !strings.HasPrefix(got, "todo: cannot find config dir") || strings.Count(got, "\n") != 1 ||
+		strings.Count(got, "todo:") != 1 || strings.Contains(got, "\x1b") {
+		t.Errorf("stderr = %q", got)
+	}
+}
+
+func TestStartRunsCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	var out, errb bytes.Buffer
+	code := start([]string{"add", "x"}, &out, &errb, func() (string, error) { return path, nil })
+	if code != 0 || out.String() != "1  [ ] x\n" {
+		t.Fatalf("code=%d out=%q err=%q", code, out.String(), errb.String())
 	}
 }
