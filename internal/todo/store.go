@@ -174,11 +174,11 @@ func resolveLink(path string) (string, error) {
 
 // Save writes the list to path as JSON in the current format, an object with
 // next_id and tasks (the tasks in the order of the list), so the first save of
-// an old file upgrades it. It creates the directory (mode 0700)
-// when it is missing, and replaces the file (mode 0600) atomically: it writes
-// a temporary file in the same directory, renames it and syncs the directory
-// (not on Windows). When path is a symbolic link, Save writes to the file the
-// link points to and the link stays a link; a chain of links is followed to its
+// an old file upgrades it. It creates the directory (mode 0700) when it is
+// missing, and replaces the file (mode 0600) atomically: it writes a temporary
+// file in the same directory, renames it and syncs the directory (not on
+// Windows). When path is a symbolic link, Save writes to the file the link
+// points to and the link stays a link; a chain of links is followed to its
 // end, a link whose target is missing gets the target created (with its
 // directory), and a loop of links is an error. Errors name path and, when it
 // differs, the target (path (-> target)).
