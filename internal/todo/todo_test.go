@@ -340,3 +340,120 @@ func TestClone(t *testing.T) {
 		t.Fatalf("Add on clone = %+v, %v", got, err)
 	}
 }
+
+func fiveTasks(t *testing.T) *List {
+	t.Helper()
+	var l List
+	for _, text := range []string{"a", "b", "c", "d", "e"} {
+		if _, err := l.Add(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.Done(2)
+	return &l
+}
+
+func TestMove(t *testing.T) {
+	tests := []struct {
+		name      string
+		id, place int
+		want      []int
+	}{
+		{"to first", 4, 1, []int{4, 1, 2, 3, 5}},
+		{"to last", 2, 5, []int{1, 3, 4, 5, 2}},
+		{"same place", 3, 3, []int{1, 2, 3, 4, 5}},
+		{"middle", 1, 3, []int{2, 3, 1, 4, 5}},
+		{"up by one", 4, 3, []int{1, 2, 4, 3, 5}},
+		{"down by one", 2, 3, []int{1, 3, 2, 4, 5}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := fiveTasks(t)
+			before := map[int]Task{}
+			for _, task := range l.Tasks() {
+				before[task.ID] = task
+			}
+			got, err := l.Move(tt.id, tt.place)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != before[tt.id] {
+				t.Errorf("returned %+v, want %+v", got, before[tt.id])
+			}
+			var gotIDs []int
+			for _, task := range l.Tasks() {
+				gotIDs = append(gotIDs, task.ID)
+				if task != before[task.ID] {
+					t.Errorf("task changed: %+v, was %+v", task, before[task.ID])
+				}
+			}
+			if !reflect.DeepEqual(gotIDs, tt.want) {
+				t.Errorf("order = %v, want %v", gotIDs, tt.want)
+			}
+		})
+	}
+}
+
+func TestMoveEveryPlace(t *testing.T) {
+	for id := 1; id <= 5; id++ {
+		for place := 1; place <= 5; place++ {
+			l := fiveTasks(t)
+			orig := l.Tasks()
+			var want []Task
+			for _, task := range orig {
+				if task.ID != id {
+					want = append(want, task)
+				}
+			}
+			want = append(want[:place-1], append([]Task{orig[id-1]}, want[place-1:]...)...)
+			if _, err := l.Move(id, place); err != nil {
+				t.Fatalf("Move(%d, %d): %v", id, place, err)
+			}
+			if got := l.Tasks(); !reflect.DeepEqual(got, want) {
+				t.Errorf("Move(%d, %d): got %+v, want %+v", id, place, got, want)
+			}
+		}
+	}
+}
+
+func TestMoveErrors(t *testing.T) {
+	for _, place := range []int{0, -1, 6, 100} {
+		l := fiveTasks(t)
+		orig := l.Tasks()
+		if _, err := l.Move(2, place); err == nil || errors.Is(err, ErrNotFound) {
+			t.Errorf("Move(2, %d) error = %v, want a range error", place, err)
+		}
+		if !reflect.DeepEqual(l.Tasks(), orig) {
+			t.Errorf("Move(2, %d) changed the list", place)
+		}
+	}
+	l := fiveTasks(t)
+	if _, err := l.Move(9, 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Move(9, 1) error = %v, want ErrNotFound", err)
+	}
+	var empty List
+	if _, err := empty.Move(1, 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("empty Move error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestOrderKeptAfterMove(t *testing.T) {
+	l := fiveTasks(t)
+	l.Move(5, 1) // 5 1 2 3 4
+	l.Done(3)
+	if _, err := l.Edit(1, "x"); err != nil {
+		t.Fatal(err)
+	}
+	l.Remove(2)
+	task, _ := l.Add("f")
+	if task.ID != 6 {
+		t.Errorf("ID = %d, want 6", task.ID)
+	}
+	var got []int
+	for _, task := range l.Tasks() {
+		got = append(got, task.ID)
+	}
+	if want := []int{5, 1, 3, 4, 6}; !reflect.DeepEqual(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+}

@@ -29,8 +29,8 @@ func DefaultPath() (string, error) {
 
 // ErrInvalidFile is wrapped by the error Load returns when the file is valid
 // JSON but breaks the rules: it is neither a list of tasks nor an object with
-// "next_id" and "tasks", task IDs are not positive, unique and increasing, or
-// next_id is not greater than every task ID.
+// "next_id" and "tasks", task IDs are not positive and unique, or next_id is
+// not greater than every task ID.
 var ErrInvalidFile = errors.New("invalid todo file")
 
 // fileData is the file format: the counter and the tasks.
@@ -49,10 +49,10 @@ type fileData struct {
 // plain JSON array of tasks, for which new tasks get IDs after the largest one
 // in the file; Save upgrades it to the current format.
 //
-// A file that is neither of the two, whose task IDs are not positive, unique
-// and in increasing order, or whose next_id is not valid is an error (wrapping
-// ErrInvalidFile) that names the file; it is never repaired. Gaps in the IDs
-// are fine.
+// The tasks are kept in the order of the file; the IDs need not increase. A
+// file that is neither of the two, whose task IDs are not positive and unique,
+// or whose next_id is not valid is an error (wrapping ErrInvalidFile) that
+// names the file; it is never repaired. Gaps in the IDs are fine.
 func Load(path string) (*List, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -81,21 +81,16 @@ func Load(path string) (*List, error) {
 	}
 	tasks := fd.Tasks
 	l := &List{tasks: tasks}
-	first := make(map[int]int, len(tasks)) // ID -> position of the first task with it
+	first := make(map[int]int, len(tasks)) // ID -> number of the first task with it
 	for i, t := range tasks {
-		prev, seen := first[t.ID]
-		switch {
-		case t.ID <= 0:
+		if t.ID <= 0 {
 			return nil, fmt.Errorf("%s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
-		case seen && prev == i:
+		}
+		if prev, seen := first[t.ID]; seen {
 			return nil, fmt.Errorf("%s: task %d: duplicate ID %d (same as task %d): %w", path, i+1, t.ID, prev, ErrInvalidFile)
-		case seen:
-			return nil, fmt.Errorf("%s: task %d: duplicate ID %d (same as task %d) and out of order (not greater than the previous ID %d): %w", path, i+1, t.ID, prev, tasks[i-1].ID, ErrInvalidFile)
-		case i > 0 && t.ID < tasks[i-1].ID:
-			return nil, fmt.Errorf("%s: task %d: ID %d is not greater than the previous ID %d: %w", path, i+1, t.ID, tasks[i-1].ID, ErrInvalidFile)
 		}
 		first[t.ID] = i + 1
-		l.nextID = t.ID
+		l.nextID = max(l.nextID, t.ID)
 	}
 	if trimmed[0] == '{' {
 		if fd.NextID <= 0 {
@@ -139,7 +134,8 @@ func resolveLink(path string) (string, error) {
 }
 
 // Save writes the list to path as JSON in the current format, an object with
-// next_id and tasks, so the first save of an old file upgrades it. It creates the directory (mode 0700)
+// next_id and tasks (the tasks in the order of the list), so the first save of
+// an old file upgrades it. It creates the directory (mode 0700)
 // when it is missing, and replaces the file (mode 0600) atomically: it writes
 // a temporary file in the same directory, renames it and syncs the directory
 // (not on Windows). When path is a symbolic link, Save writes to the file the
