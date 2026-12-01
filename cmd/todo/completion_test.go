@@ -41,9 +41,94 @@ func TestCompletionErrors(t *testing.T) {
 
 func TestUsageMentionsEveryCommand(t *testing.T) {
 	for _, c := range commands {
+		if c.hidden {
+			continue
+		}
 		if !strings.Contains(usage, "  "+c.synopsis) {
 			t.Errorf("usage lacks %q", c.synopsis)
 		}
+	}
+}
+
+func TestUsageHidesIDs(t *testing.T) {
+	if strings.Contains(usage, "__ids") {
+		t.Errorf("usage mentions __ids:\n%s", usage)
+	}
+	for _, shell := range shells {
+		if strings.Contains(script(t, shell), "__ids 2>/dev/null") == false {
+			t.Errorf("%s script does not call __ids", shell)
+		}
+	}
+}
+
+func writeList(t *testing.T, texts ...string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for _, x := range texts {
+		if code, _, e := runCmd(t, path, "add", x); code != 0 {
+			t.Fatalf("add: %s", e)
+		}
+	}
+	return path
+}
+
+func TestIDsHelper(t *testing.T) {
+	long := strings.Repeat("あ", 200)
+	path := writeList(t, "first", "bell\a and\ttab\nline", "\u202eevil\u2028x", long)
+	if code, _, e := runCmd(t, path, "done", "1"); code != 0 {
+		t.Fatal(e)
+	}
+	if code, _, e := runCmd(t, path, "move", "4", "1"); code != 0 {
+		t.Fatal(e)
+	}
+	before, _ := os.ReadFile(path)
+	code, out, errs := runCmd(t, path, "__ids")
+	if code != 0 || errs != "" {
+		t.Fatalf("exit %d, stderr %q", code, errs)
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("got %d lines: %q", len(lines), out)
+	}
+	wantIDs := []string{"4", "1", "2", "3"}
+	for i, l := range lines {
+		id, text, ok := strings.Cut(l, "\t")
+		if !ok || id != wantIDs[i] || strings.ContainsAny(text, "\t\a\n\u2028\u202e") {
+			t.Errorf("line %d = %q", i, l)
+		}
+	}
+	if got := []rune(strings.SplitN(lines[0], "\t", 2)[1]); len(got) != idTextWidth || got[len(got)-1] != '…' {
+		t.Errorf("long text not cut: %d runes", len(got))
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Error("__ids changed the file")
+	}
+}
+
+func TestIDsHelperQuiet(t *testing.T) {
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty.json")
+	bad := filepath.Join(dir, "bad.json")
+	os.WriteFile(empty, nil, 0o600)
+	os.WriteFile(bad, []byte("{not json"), 0o600)
+	for name, path := range map[string]string{
+		"missing": filepath.Join(dir, "missing.json"), "empty": empty, "invalid": bad,
+		"unreadable": dir, "empty list": writeList(t),
+	} {
+		code, out, errs := runCmd(t, path, "__ids")
+		if code != 0 || out != "" || errs != "" {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", name, code, out, errs)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "missing.json")); err == nil {
+		t.Error("__ids created the file")
+	}
+}
+
+func TestIDsHelp(t *testing.T) {
+	_, out, _ := runCmd(t, "", "__ids", "--help")
+	if !strings.Contains(out, "not meant for people") {
+		t.Errorf("help = %q", out)
 	}
 }
 
@@ -92,9 +177,23 @@ func TestBashCompletion(t *testing.T) {
 		{"todo add ", ""},
 		{"todo add --", ""},
 		{"todo edit 1 ", ""},
+		{"todo done ", "1 2 3"},
+		{"todo done 2", "2"},
+		{"todo remove ", "1 2 3"},
+		{"todo edit ", "1 2 3"},
+		{"todo move ", "1 2 3"},
+		{"todo move 1 ", ""},
+		{"todo add ", ""},
+	}
+	path := writeList(t, "one", "two: with colon", "three")
+	wrapper := filepath.Join(t.TempDir(), "todo")
+	sh := "#!/bin/sh\nTODO_TEST_AS_MAIN=1 TODO_FILE='" + path + "' exec '" + os.Args[0] + "' \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(sh), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	for _, tt := range tests {
 		w := strings.Split(tt.line, " ")
+		w[0] = wrapper
 		prog := `source "$1"; COMP_WORDS=(` + strings.Join(quoteAll(w), " ") + `); COMP_CWORD=` +
 			itoa(len(w)-1) + `; _todo; echo "${COMPREPLY[*]}"`
 		out, err := exec.Command(bash, "-c", prog, "bash", f).Output()
@@ -116,3 +215,12 @@ func quoteAll(w []string) []string {
 }
 
 func itoa(n int) string { return string(rune('0' + n)) }
+
+func TestZshAndFishCallTheTypedCommand(t *testing.T) {
+	if z := script(t, "zsh"); !strings.Contains(z, `"${words[1]}" __ids`) {
+		t.Error("zsh does not call the first word")
+	}
+	if f := script(t, "fish"); !strings.Contains(f, "(commandline -opc)[1] __ids") {
+		t.Error("fish does not call the first word")
+	}
+}

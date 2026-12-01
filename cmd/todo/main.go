@@ -59,6 +59,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return move(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
+	case "__ids":
+		return ids(args[1:], stdout, path)
 	case "completion":
 		return completion(args[1:], stdout, stderr)
 	default:
@@ -283,4 +285,46 @@ func completion(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprint(stdout, script)
 	return 0
+}
+
+// idTextWidth is the number of runes of a task that ids prints.
+const idTextWidth = 60
+
+// ids is the helper of the completion scripts. It prints the ID and the text
+// of each task as ID<TAB>text, in the order of the list, with the text made
+// safe and cut to one line. It only reads the file, and prints nothing and
+// succeeds when the file cannot be read, so that a broken file does not spoil
+// the completion.
+func ids(args []string, stdout io.Writer, path string) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		for _, c := range commands {
+			if c.name == idsCommand {
+				fmt.Fprintf(stdout, "usage: todo %s\n%s\n", c.name, strings.Join(c.desc, "\n"))
+			}
+		}
+		return 0
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return 0
+	}
+	for _, t := range l.Tasks() {
+		fmt.Fprintf(stdout, "%d\t%s\n", t.ID, oneLine(t.Text))
+	}
+	return 0
+}
+
+// oneLine makes text safe to print and cuts it to idTextWidth runes. The line
+// and paragraph separators, which Safe leaves, count as unsafe here.
+func oneLine(text string) string {
+	rs := []rune(todo.Safe(text))
+	for i, r := range rs {
+		if r == '\u2028' || r == '\u2029' {
+			rs[i] = '\uFFFD'
+		}
+	}
+	if len(rs) > idTextWidth {
+		rs = append(rs[:idTextWidth-1], '…')
+	}
+	return string(rs)
 }
