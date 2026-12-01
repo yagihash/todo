@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // EnvFile is the environment variable that overrides the default file path.
@@ -64,11 +65,18 @@ func Load(path string) (*List, error) {
 
 // Save writes the list to path as JSON. It creates the directory (mode 0700)
 // when it is missing, and replaces the file (mode 0600) atomically: it writes
-// a temporary file in the same directory and renames it.
+// a temporary file in the same directory, renames it and syncs the directory
+// (not on Windows). When path is a symbolic link, Save writes to the file the
+// link points to and the link stays a link.
 func (l *List) Save(path string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("todo: create %s: %w", dir, err)
+	}
+	// A missing path (or a dangling link) is not resolved: it is written as is.
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+		dir = filepath.Dir(path)
 	}
 	tasks := l.tasks
 	if tasks == nil {
@@ -99,5 +107,23 @@ func (l *List) Save(path string) error {
 		os.Remove(tmp)
 		return fmt.Errorf("todo: write %s: %w", path, err)
 	}
+	if runtime.GOOS != "windows" {
+		if err := syncDir(dir); err != nil {
+			return fmt.Errorf("todo: sync %s: %w", dir, err)
+		}
+	}
 	return nil
+}
+
+// syncDir flushes the directory so that a rename in it survives a crash.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
