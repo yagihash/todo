@@ -98,6 +98,11 @@ a removed task is never given to a new one, also across runs. A file in the old
 format (a plain array of tasks) is still read and is upgraded the next time the
 list is saved.
 
+Next to the list there is a file with the same name and `.lock` added
+(`todos.json.lock`). It is created by the commands that change the list, stays
+after them, and is always empty. It is expected and harmless, and can be
+removed when no `todo` is running.
+
 ## Several processes at once
 
 Several `todo` processes may be used at the same time, for example `todo add`

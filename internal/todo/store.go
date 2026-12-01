@@ -54,7 +54,17 @@ type fileData struct {
 // ErrInvalidFile) that names the file; it is never repaired. Gaps in the IDs
 // are fine.
 func Load(path string) (*List, error) {
-	data, err := os.ReadFile(path)
+	target, err := resolveLink(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	return load(path, target)
+}
+
+// load is Load for a path that is already resolved: it reads target, and
+// names path (the one the user gave) in the errors.
+func load(path, target string) (*List, error) {
+	data, err := os.ReadFile(target)
 	if errors.Is(err, fs.ErrNotExist) {
 		return &List{}, nil
 	}
@@ -152,11 +162,17 @@ func resolveLink(path string) (string, error) {
 // synced, the rename succeeded and the new file is in place; only its
 // durability across a crash is not guaranteed.
 func (l *List) Save(path string) error {
-	name := path
 	target, err := resolveLink(path)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
+	return l.save(path, target)
+}
+
+// save is Save for a path that is already resolved: it writes target, and
+// names path (the one the user gave) in the errors.
+func (l *List) save(path, target string) error {
+	name := path
 	if target != path {
 		name = fmt.Sprintf("%s (-> %s)", path, target)
 	}

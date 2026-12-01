@@ -12,6 +12,10 @@ import (
 // ErrLocked. Tests lower it.
 var LockTimeout = 5 * time.Second
 
+// afterLock is called, when not nil, right after Update took the lock. Tests
+// use it to change things at that point.
+var afterLock func()
+
 // lockPoll is the pause between two attempts to take the lock.
 const lockPoll = 5 * time.Millisecond
 
@@ -31,6 +35,14 @@ var ErrLocked = errors.New("the file is in use by another process")
 // platforms without flock (Windows). When the lock is not free after
 // LockTimeout, Update returns an error wrapping ErrLocked and leaves the file
 // alone.
+//
+// The link at path is resolved once: the lock, the load and the save all use
+// the same file, even if the link is changed while Update runs.
+//
+// Update creates the directory and the lock file (<path>.lock) even when it
+// then times out or fn fails, so the lock file stays next to the todo file.
+// That is expected: the file is empty and harmless, and can be removed when no
+// todo is running.
 //
 // Plain readers (Load) need no lock: Save replaces the file atomically.
 func Update(path string, fn func(*List) error) error {
@@ -63,13 +75,16 @@ func Update(path string, fn func(*List) error) error {
 		}
 		time.Sleep(lockPoll)
 	}
+	if afterLock != nil {
+		afterLock()
+	}
 
-	l, err := Load(path)
+	l, err := load(path, target)
 	if err != nil {
 		return err
 	}
 	if err := fn(l); err != nil {
 		return err
 	}
-	return l.Save(path)
+	return l.save(path, target)
 }

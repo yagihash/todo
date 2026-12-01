@@ -229,3 +229,63 @@ func TestUpdateThroughSymlink(t *testing.T) {
 	}
 	checkLinkKept(t, link, target)
 }
+
+func TestUpdateResolvesLinkOnce(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.json")
+	b := filepath.Join(dir, "b.json")
+	link := filepath.Join(dir, "link.json")
+	la := &List{}
+	if _, err := la.Add("in A"); err != nil {
+		t.Fatal(err)
+	}
+	if err := la.Save(a); err != nil {
+		t.Fatal(err)
+	}
+	lb := &List{}
+	if _, err := lb.Add("in B"); err != nil {
+		t.Fatal(err)
+	}
+	if err := lb.Save(b); err != nil {
+		t.Fatal(err)
+	}
+	bBefore, err := os.ReadFile(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(a, link); err != nil {
+		t.Skip("symbolic links are not available:", err)
+	}
+	afterLock = func() {
+		os.Remove(link)
+		if err := os.Symlink(b, link); err != nil {
+			t.Error(err)
+		}
+	}
+	defer func() { afterLock = nil }()
+
+	err = Update(link, func(l *List) error {
+		if got := l.Tasks(); len(got) != 1 || got[0].Text != "in A" {
+			t.Errorf("read %v, want the list of A", got)
+		}
+		_, err := l.Add("new")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotA, err := Load(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(gotA.Tasks()); n != 2 {
+		t.Errorf("A has %d tasks, want 2", n)
+	}
+	bAfter, err := os.ReadFile(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(bAfter) != string(bBefore) {
+		t.Errorf("B was changed:\n%s", bAfter)
+	}
+}
