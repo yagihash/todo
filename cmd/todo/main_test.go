@@ -98,7 +98,7 @@ func TestErrorMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, errs := runCmd(t, bad, "list")
-	want := "todo: " + bad + ": task 2: duplicate ID 1: invalid todo file\n"
+	want := "todo: " + bad + ": task 2: duplicate ID 1 (same as task 1): invalid todo file\n"
 	if code != 1 || out != "" || errs != want {
 		t.Fatalf("code=%d out=%q err=%q want %q", code, out, errs, want)
 	}
