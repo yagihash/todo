@@ -783,7 +783,6 @@ func TestScrollRemoveShrinks(t *testing.T) {
 	}
 }
 
-<<<<<<< HEAD
 func TestInputDropsBidiAndInvisible(t *testing.T) {
 	bad := "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u061c\u200b\u200c\u200d\u2060\ufeff"
 	for _, tc := range []struct {
@@ -814,7 +813,9 @@ func TestInputKeepsEmojiJoinerAndJapanese(t *testing.T) {
 	_, _ = press(t, next.(Model), enter)
 	if got := loadTexts(t, path); !slices.Equal(got, []string{text}) {
 		t.Fatalf("saved = %q", got)
-=======
+
+	}
+}
 func TestRemoveGoneNamesTask(t *testing.T) {
 	m, _ := newModel(t, "a", "b")
 	m, _ = press(t, m, ch('j'), ch('d'))
@@ -836,6 +837,5 @@ func TestEditGoneNamesTask(t *testing.T) {
 	m, _ = press(t, m, ch('x'), enter)
 	if m.message != "task 2: not found" {
 		t.Fatalf("message = %q, want %q", m.message, "task 2: not found")
->>>>>>> origin/main
 	}
 }
