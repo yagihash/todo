@@ -74,12 +74,18 @@ func TestBrokenFile(t *testing.T) {
 
 func TestErrorMessages(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "todos.json")
-	runCmd(t, path, "add", "x")
+	if code, _, _ := runCmd(t, path, "add", "x"); code != 0 {
+		t.Fatal("add failed")
+	}
 	tests := []struct {
 		name string
 		args []string
 		want string
 	}{
+		{"unknown command", []string{"nope"}, "todo: unknown command \"nope\"\n"},
+		{"add without text", []string{"add"}, "todo: add: missing text\n"},
+		{"done without ID", []string{"done"}, "todo: done: expected exactly one ID\n"},
+		{"done with two IDs", []string{"done", "1", "2"}, "todo: done: expected exactly one ID\n"},
 		{"empty text", []string{"add", " "}, "todo: text is empty\n"},
 		{"unknown ID", []string{"done", "9"}, "todo: task 9: not found\n"},
 		{"non-numeric ID", []string{"done", "abc"}, "todo: done: invalid ID \"abc\"\n"},
@@ -102,4 +108,35 @@ func TestErrorMessages(t *testing.T) {
 	if code != 1 || out != "" || errs != want {
 		t.Fatalf("code=%d out=%q err=%q want %q", code, out, errs, want)
 	}
+}
+
+// TestSaveErrors covers the callers of fail that report a failed Save: the
+// message must carry the todo: prefix once.
+func TestSaveErrors(t *testing.T) {
+	check := func(t *testing.T, path string, args ...string) {
+		t.Helper()
+		code, out, errs := runCmd(t, path, args...)
+		if code != 1 || out != "" || !strings.HasPrefix(errs, "todo: write ") ||
+			strings.Count(errs, "todo:") != 1 || strings.Count(errs, "\n") != 1 {
+			t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+		}
+	}
+	setup := func(t *testing.T) string {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "todos.json")
+		if code, _, _ := runCmd(t, path, "add", "x"); code != 0 {
+			t.Fatal("add failed")
+		}
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(dir, 0o700) })
+		if f, err := os.CreateTemp(dir, "probe"); err == nil {
+			f.Close()
+			t.Skip("directory is writable despite chmod (running as root?)")
+		}
+		return path
+	}
+	t.Run("add", func(t *testing.T) { check(t, setup(t), "add", "y") })
+	t.Run("done", func(t *testing.T) { check(t, setup(t), "done", "1") })
 }
