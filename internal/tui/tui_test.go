@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -329,5 +330,78 @@ func TestInputView(t *testing.T) {
 	want = "> 1  [ ] buy milk\n> \n" + todo.ErrEmptyText.Error() + "\n" + inputHelp + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
+	}
+}
+
+func checkNoControls(t *testing.T, view string) {
+	t.Helper()
+	for i, line := range strings.Split(view, "\n") {
+		for _, r := range line {
+			if isControl(r) {
+				t.Errorf("line %d has control %U: %q", i, r, line)
+			}
+		}
+	}
+}
+
+func TestViewSanitizesTasks(t *testing.T) {
+	raw := "a\x1b[31mred\nb\tc\rd\x7f\u009b"
+	m, path := newModel(t, raw)
+	before, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	got := m.View().Content
+	checkNoControls(t, got)
+	want := "> 1  [ ] a�[31mred�b�c�d��\n"
+	if !strings.HasPrefix(got, want) {
+		t.Fatalf("View = %q, want prefix %q", got, want)
+	}
+	if texts := m.list.Tasks(); texts[0].Text != raw {
+		t.Fatalf("memory changed: %q", texts[0].Text)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("file changed by drawing")
+	}
+}
+
+func TestViewSanitizesMessageAndInput(t *testing.T) {
+	m, _ := newModel(t, "x")
+	m.message = "open \x1b]0;evil\x07file\n: no"
+	got := m.View().Content
+	checkNoControls(t, got)
+	if !strings.Contains(got, "open �]0;evil�file�: no\n") {
+		t.Fatalf("View = %q", got)
+	}
+	m.inputOn = true
+	m.input = []rune("p\x1b[2Jq")
+	got = m.View().Content
+	checkNoControls(t, got)
+	if !strings.Contains(got, "> p�[2Jq\n") {
+		t.Fatalf("View = %q", got)
+	}
+}
+
+func TestInputDropsControls(t *testing.T) {
+	m, path := newModel(t)
+	m, _ = press(t, m, ch('a'))
+	next, _ := m.Update(tea.PasteMsg{Content: "a\x1b[31mb\nc\td\r\x7fe\u0085"})
+	m = next.(Model)
+	m, _ = press(t, m, tea.KeyPressMsg{Code: 'z', Text: "z\x1b"})
+	_, _ = press(t, m, enter)
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"a[31mbcdez"}) {
+		t.Fatalf("saved = %q", got)
+	}
+}
+
+func TestViewKeepsNormalText(t *testing.T) {
+	m, _ := newModel(t, "買い物 milk, (2) \"q\" #!?")
+	want := "> 1  [ ] 買い物 milk, (2) \"q\" #!?\n"
+	if got := m.View().Content; !strings.HasPrefix(got, want) {
+		t.Fatalf("View = %q", got)
 	}
 }
