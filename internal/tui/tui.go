@@ -345,13 +345,8 @@ func (m Model) render() string {
 	return strings.Join(append(lines, tail...), "\n") + "\n"
 }
 
-// dropControls returns the runes of s without the control characters.
+// dropControls returns the runes of s without the characters that
+// todo.Safe would replace when drawing.
 func dropControls(s string) []rune {
-	var out []rune
-	for _, r := range s {
-		if !todo.IsControl(r) {
-			out = append(out, r)
-		}
-	}
-	return out
+	return todo.Strip(s)
 }
