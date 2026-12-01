@@ -923,3 +923,134 @@ func TestInputKeepsEmojiJoinerAndJapanese(t *testing.T) {
 
 	}
 }
+
+func TestMoveTask(t *testing.T) {
+	m, path := newModel(t, "a", "b", "c")
+	m, _ = press(t, m, ch('J'))
+	if got := texts(m); !slices.Equal(got, []string{"b", "a", "c"}) || m.cursor != 1 {
+		t.Fatalf("tasks = %q, cursor = %d", got, m.cursor)
+	}
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"b", "a", "c"}) {
+		t.Fatalf("saved = %q", got)
+	}
+	m, _ = press(t, m, ch('J'), ch('J')) // second J is at the end: nothing
+	if got := texts(m); !slices.Equal(got, []string{"b", "c", "a"}) || m.cursor != 2 || m.message != "" {
+		t.Fatalf("tasks = %q, cursor = %d, message = %q", got, m.cursor, m.message)
+	}
+	m, _ = press(t, m, ch('K'), ch('K'), ch('K'))
+	if got := texts(m); !slices.Equal(got, []string{"a", "b", "c"}) || m.cursor != 0 || m.message != "" {
+		t.Fatalf("tasks = %q, cursor = %d, message = %q", got, m.cursor, m.message)
+	}
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("saved = %q", got)
+	}
+}
+
+func TestMoveTaskEndsDoNotSave(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	other(t, path, func(l *todo.List) error { _, err := l.Add("c"); return err })
+	m, _ = press(t, m, ch('K'))
+	if got := texts(m); !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("screen = %q", got)
+	}
+	m, _ = press(t, m, down, ch('J')) // last place on the screen: no save, no reload
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"a", "b", "c"}) || len(m.list.Tasks()) != 2 || m.message != "" {
+		t.Fatalf("file = %q", got)
+	}
+	m, _ = press(t, m, tea.KeyPressMsg{Code: 'k', Mod: tea.ModShift, Text: "K"})
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"a", "c", "b"}) {
+		t.Fatalf("file = %q", got)
+	}
+}
+
+func TestMoveTaskScrolls(t *testing.T) {
+	m := sized(t, 7, 10)
+	m, _ = press(t, m, down, down, down, down, down, down)
+	for range 3 {
+		m, _ = press(t, m, ch('J'))
+	}
+	if m.cursor != 9 || m.list.Tasks()[9].Text != "tg" {
+		t.Fatalf("cursor = %d", m.cursor)
+	}
+	if got := m.View().Content; !strings.Contains(got, "> 7  [ ] tg") {
+		t.Fatalf("View = %q", got)
+	}
+	for range 9 {
+		m, _ = press(t, m, ch('K'))
+	}
+	if got := m.View().Content; !strings.Contains(got, "> 7  [ ] tg") || m.cursor != 0 {
+		t.Fatalf("View = %q", got)
+	}
+}
+
+func TestMoveTaskKeepsOtherProcessChange(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	other(t, path, func(l *todo.List) error { _, err := l.Add("c"); return err })
+	m, _ = press(t, m, ch('J'))
+	if got := texts(m); !slices.Equal(got, []string{"b", "a", "c"}) || m.cursor != 1 {
+		t.Fatalf("screen = %q, cursor = %d", got, m.cursor)
+	}
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"b", "a", "c"}) {
+		t.Fatalf("file = %q", got)
+	}
+}
+
+func TestMoveTaskGone(t *testing.T) {
+	m, path := newModel(t, "a", "b", "c")
+	m, _ = press(t, m, ch('j'))
+	other(t, path, func(l *todo.List) error { _, err := l.Remove(2); return err })
+	m, _ = press(t, m, ch('K'))
+	if m.message != "task 2 is gone" || !slices.Equal(texts(m), []string{"a", "c"}) {
+		t.Fatalf("message = %q, tasks = %q", m.message, texts(m))
+	}
+}
+
+func TestMoveTaskSaveFailure(t *testing.T) {
+	m, _ := newModel(t, "a", "b")
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.path = filepath.Join(file, "todo.json")
+	m, _ = press(t, m, ch('J'))
+	if m.message == "" || !slices.Equal(texts(m), []string{"a", "b"}) || m.cursor != 0 {
+		t.Fatalf("message = %q, tasks = %q, cursor = %d", m.message, texts(m), m.cursor)
+	}
+}
+
+func TestMoveTaskLocked(t *testing.T) {
+	old := todo.LockTimeout
+	todo.LockTimeout = 20 * time.Millisecond
+	defer func() { todo.LockTimeout = old }()
+	m, path := newModel(t, "a", "b")
+	other(t, path, func(l *todo.List) error {
+		m, _ = press(t, m, ch('J'))
+		if m.message != lockedMessage || !slices.Equal(texts(m), []string{"a", "b"}) || m.cursor != 0 {
+			t.Errorf("message = %q, tasks = %q", m.message, texts(m))
+		}
+		return nil
+	})
+}
+
+func TestMoveTaskKeysInModes(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	m, _ = press(t, m, ch('a'), ch('J'), ch('K'))
+	if string(m.input) != "JK" {
+		t.Fatalf("input = %q", string(m.input))
+	}
+	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape}, ch('d'), ch('J'))
+	if m.removing {
+		t.Fatal("still removing")
+	}
+	m, _ = press(t, m, down, ch('d'), ch('K'))
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"a", "b"}) || !slices.Equal(texts(m), []string{"a", "b"}) {
+		t.Fatalf("file = %q", got)
+	}
+}
+
+func TestMoveTaskHelp(t *testing.T) {
+	m, _ := newModel(t, "a")
+	if got := m.View().Content; !strings.Contains(got, "K/J: move task") {
+		t.Fatalf("View = %q", got)
+	}
+}
