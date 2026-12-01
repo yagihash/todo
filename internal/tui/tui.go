@@ -2,6 +2,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -126,28 +127,68 @@ func (m Model) updateRemove(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// remove removes the task asked for and saves. If saving fails, the list is
-// made equal to the file again, the error is put on the message line and the
-// confirmation stays.
-func (m *Model) remove() {
-	snap := m.list.Clone()
-	if _, err := m.list.Remove(m.removeID); err != nil {
-		m.removing = false
-		m.message = err.Error()
-		return
+// lockedMessage is shown when the lock could not be had in time.
+const lockedMessage = "the file is in use by another process"
+
+// apply runs fn on the list as it is in the file, under the lock, and saves
+// it (todo.Update). Afterwards the list on the screen is the one in the file,
+// so that changes of other processes show up, and the cursor is on the task
+// with ID focus, or on the same task as before when focus is 0. When that task
+// is gone, the cursor goes to the nearest line. If the lock cannot be had, or
+// fn refuses an empty text, the screen is left as it is. If the file cannot
+// be read again, the list on the screen is kept.
+func (m *Model) apply(focus int, fn func(*todo.List) error) error {
+	tasks := m.list.Tasks()
+	idx := min(m.cursor, len(tasks)-1)
+	if focus == 0 && idx >= 0 {
+		focus = tasks[idx].ID
 	}
-	if err := m.list.Save(m.path); err != nil {
-		if l, lerr := todo.Load(m.path); lerr == nil {
-			m.list = l
-		} else {
-			m.list = snap
+	err := todo.Update(m.path, fn)
+	if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) {
+		return err
+	}
+	if l, lerr := todo.Load(m.path); lerr == nil {
+		m.list = l
+	}
+	tasks = m.list.Tasks()
+	for i, t := range tasks {
+		if t.ID == focus {
+			m.cursor = i
+			return err
 		}
-		m.cursor = min(m.cursor, max(len(m.list.Tasks())-1, 0))
-		m.message = err.Error()
+	}
+	m.cursor = min(max(idx, 0), max(len(tasks)-1, 0))
+	return err
+}
+
+// failMessage returns the text for the message line for an error of apply.
+func failMessage(id int, err error) string {
+	switch {
+	case errors.Is(err, todo.ErrLocked):
+		return lockedMessage
+	case errors.Is(err, todo.ErrNotFound):
+		return fmt.Sprintf("task %d is gone", id)
+	}
+	return err.Error()
+}
+
+// remove removes the task asked for and saves. If the task is gone, the
+// confirmation ends. If saving fails, the error is put on the message line and
+// the confirmation stays.
+func (m *Model) remove() {
+	id := m.removeID
+	err := m.apply(0, func(l *todo.List) error {
+		_, err := l.Remove(id)
+		return err
+	})
+	if err != nil {
+		m.message = failMessage(id, err)
+		if errors.Is(err, todo.ErrNotFound) {
+			m.removing = false
+		}
 		return
 	}
 	m.removing = false
-	m.cursor = min(m.cursor, max(len(m.list.Tasks())-1, 0))
 }
 
 // updateInput handles a key in input mode.
@@ -171,63 +212,58 @@ func (m Model) updateInput(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // confirm adds the typed text as a task, or changes the task being edited,
-// and saves. An empty text is refused and the input mode stays on. If saving
-// fails, the list is made equal to the file again, the error is put on the
-// message line and the input mode ends.
+// and saves. An empty text is refused and the input mode stays on, as it does
+// when the lock cannot be had. If the task being edited is gone, or saving
+// fails, the error is put on the message line and the input mode ends.
 func (m *Model) confirm() {
-	var (
-		t    todo.Task
-		old  todo.Task
-		err  error
-		undo func() error
-	)
-	editing := m.editing
-	if editing {
-		for _, k := range m.list.Tasks() {
-			if k.ID == m.editID {
-				old = k
-			}
-		}
-		t, err = m.list.Edit(m.editID, string(m.input))
-		undo = func() error { _, e := m.list.Edit(old.ID, old.Text); return e }
+	text, id := string(m.input), m.editID
+	var err error
+	if m.editing {
+		err = m.apply(id, func(l *todo.List) error {
+			_, err := l.Edit(id, text)
+			return err
+		})
 	} else {
-		t, err = m.list.Add(string(m.input))
-		undo = func() error { _, e := m.list.Remove(t.ID); return e }
+		var added todo.Task
+		err = m.apply(0, func(l *todo.List) (err error) {
+			added, err = l.Add(text)
+			return err
+		})
+		if err == nil {
+			m.cursor = m.indexOf(added.ID)
+		}
 	}
 	if err != nil {
-		m.message = err.Error()
-		return
+		m.message = failMessage(id, err)
+		if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) {
+			return
+		}
 	}
 	m.inputOn, m.editing = false, false
 	m.input = nil
-	if err := m.list.Save(m.path); err != nil {
-		if l, lerr := todo.Load(m.path); lerr == nil {
-			m.list = l
-		} else if uerr := undo(); uerr != nil {
-			err = fmt.Errorf("%w (undo: %v)", err, uerr)
-		}
-		m.cursor = min(m.cursor, max(len(m.list.Tasks())-1, 0))
-		m.message = err.Error()
-		return
-	}
-	if !editing {
-		m.cursor = len(m.list.Tasks()) - 1
-	}
 }
 
-// toggle flips the done state of the task under the cursor and saves. If
-// saving fails, the flip is undone and the error is put on the message line.
+// indexOf returns the index of the task with the ID, or the last index.
+func (m *Model) indexOf(id int) int {
+	tasks := m.list.Tasks()
+	for i, t := range tasks {
+		if t.ID == id {
+			return i
+		}
+	}
+	return max(len(tasks)-1, 0)
+}
+
+// toggle flips the done state of the task under the cursor and saves. The
+// state is the one the screen shows, flipped, whatever the file has now.
 func (m *Model) toggle() {
 	t := m.list.Tasks()[m.cursor]
-	if _, err := m.list.SetDone(t.ID, !t.Done); err != nil {
-		m.message = err.Error()
-		return
-	}
-	if err := m.list.Save(m.path); err != nil {
-		if _, uerr := m.list.SetDone(t.ID, t.Done); uerr != nil {
-			err = fmt.Errorf("%w (undo: %v)", err, uerr)
-		}
-		m.message = err.Error()
+	err := m.apply(0, func(l *todo.List) error {
+		_, err := l.SetDone(t.ID, !t.Done)
+		return err
+	})
+	if err != nil {
+		m.message = failMessage(t.ID, err)
 	}
 }
 
