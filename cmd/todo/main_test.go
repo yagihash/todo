@@ -337,6 +337,11 @@ func TestListFilters(t *testing.T) {
 		{[]string{"--open"}, 0, "1  [ ] a\n3  [ ] c\n", ""},
 		{[]string{"--done"}, 0, "2  [x] b\n", ""},
 		{[]string{}, 0, "1  [ ] a\n2  [x] b\n3  [ ] c\n3 tasks, 1 done\n", ""},
+		{[]string{"--no-summary"}, 0, "1  [ ] a\n2  [x] b\n3  [ ] c\n", ""},
+		{[]string{"--no-summary", "--open"}, 0, "1  [ ] a\n3  [ ] c\n", ""},
+		{[]string{"--done", "--no-summary"}, 0, "2  [x] b\n", ""},
+		{[]string{"--no-summary", "--open", "--done"}, 1, "", "todo: list: --open and --done cannot be used together\n"},
+		{[]string{"--no-summery"}, 1, "", "todo: list: unknown flag \"--no-summery\"\n"},
 		{[]string{"--open", "--done"}, 1, "", "todo: list: --open and --done cannot be used together\n"},
 		{[]string{"--bogus"}, 1, "", "todo: list: unknown flag \"--bogus\"\n"},
 		{[]string{"--open", "x"}, 1, "", "todo: list: unexpected argument \"x\"\n"},
@@ -349,7 +354,7 @@ func TestListFilters(t *testing.T) {
 	}
 
 	empty := filepath.Join(t.TempDir(), "todos.json")
-	for _, f := range []string{"--open", "--done"} {
+	for _, f := range []string{"--open", "--done", "--no-summary"} {
 		if code, out, errs := runCmd(t, empty, "list", f); code != 0 || out != "" || errs != "" {
 			t.Errorf("empty list %s: code=%d out=%q err=%q", f, code, out, errs)
 		}

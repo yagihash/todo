@@ -18,8 +18,9 @@ const usage = `usage: todo <command> [arguments]
 
 commands:
   add TEXT...      add a task
-  list [--open|--done]
-                   list all tasks, only the open ones or only the done ones
+  list [--open|--done] [--no-summary]
+                   list all tasks, only the open ones or only the done ones;
+                   --no-summary leaves out the summary line
   done ID          mark a task as done
   remove ID        remove a task
   edit ID TEXT...  change the text of a task
@@ -117,13 +118,15 @@ func add(args []string, stdout, stderr io.Writer, path string) int {
 }
 
 func list(args []string, stdout, stderr io.Writer, path string) int {
-	var open, doneOnly bool
+	var open, doneOnly, noSummary bool
 	for _, a := range args {
 		switch {
 		case a == "--open":
 			open = true
 		case a == "--done":
 			doneOnly = true
+		case a == "--no-summary":
+			noSummary = true
 		case strings.HasPrefix(a, "-"):
 			return fail(stderr, fmt.Errorf("list: unknown flag %q", a))
 		default:
@@ -159,7 +162,7 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 			n++
 		}
 	}
-	if len(tasks) > 0 {
+	if len(tasks) > 0 && !noSummary {
 		word := "tasks"
 		if len(tasks) == 1 {
 			word = "task"
