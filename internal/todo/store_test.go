@@ -175,3 +175,81 @@ func TestLoadChecksIDs(t *testing.T) {
 		})
 	}
 }
+
+func saveOne(t *testing.T, path, title string) {
+	t.Helper()
+	l := &List{}
+	if _, err := l.Add(title); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Save(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkLinkKept(t *testing.T, link, target string) {
+	t.Helper()
+	fi, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("%s is no longer a symbolic link", link)
+	}
+	l, err := Load(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.tasks) != 1 || l.tasks[0].Text != "x" {
+		t.Errorf("target tasks = %+v, want one task \"x\"", l.tasks)
+	}
+	ti, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ti.Mode().Perm() != 0o600 {
+		t.Errorf("target mode = %v, want 0600", ti.Mode().Perm())
+	}
+}
+
+func TestSaveThroughSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.json")
+	if err := os.WriteFile(target, []byte("[]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("symlinks not available:", err)
+	}
+	saveOne(t, link, "x")
+	checkLinkKept(t, link, target)
+}
+
+func TestSaveThroughSymlinkOtherDir(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "real.json")
+	if err := os.WriteFile(target, []byte("[]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("symlinks not available:", err)
+	}
+	saveOne(t, link, "x")
+	checkLinkKept(t, link, target)
+	if m, _ := filepath.Glob(filepath.Join(filepath.Dir(link), ".todos-*")); len(m) != 0 {
+		t.Errorf("temporary files left next to the link: %v", m)
+	}
+}
+
+func TestSaveMissingFileMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", "todos.json")
+	saveOne(t, path, "x")
+	fi, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, want a regular file with 0600", fi.Mode())
+	}
+}
