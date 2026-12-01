@@ -34,6 +34,25 @@ func TestWorkflow(t *testing.T) {
 	}
 }
 
+func TestRemoveAndEdit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "buy milk")
+	runCmd(t, path, "add", "walk dog")
+	runCmd(t, path, "add", "read")
+	runCmd(t, path, "done", "1")
+
+	if code, out, _ := runCmd(t, path, "edit", "1", "buy", "oat", "milk"); code != 0 || out != "1  [x] buy oat milk\n" {
+		t.Fatalf("edit: code=%d out=%q", code, out)
+	}
+	if code, out, _ := runCmd(t, path, "remove", "2"); code != 0 || out != "2  [ ] walk dog\n" {
+		t.Fatalf("remove: code=%d out=%q", code, out)
+	}
+	code, out, _ := runCmd(t, path, "list")
+	if want := "1  [x] buy oat milk\n3  [ ] read\n"; code != 0 || out != want {
+		t.Fatalf("list: code=%d out=%q want %q", code, out, want)
+	}
+}
+
 func TestErrors(t *testing.T) {
 	tests := []struct {
 		name string
@@ -48,6 +67,13 @@ func TestErrors(t *testing.T) {
 		{"done without id", []string{"done"}, 1, "ID"},
 		{"done non-numeric", []string{"done", "abc"}, 1, "invalid ID"},
 		{"done unknown id", []string{"done", "9"}, 1, "not found"},
+		{"remove without id", []string{"remove"}, 1, "ID"},
+		{"remove non-numeric", []string{"remove", "abc"}, 1, "invalid ID"},
+		{"remove unknown id", []string{"remove", "9"}, 1, "not found"},
+		{"edit without args", []string{"edit"}, 1, "edit:"},
+		{"edit without text", []string{"edit", "1"}, 1, "edit:"},
+		{"edit non-numeric", []string{"edit", "abc", "x"}, 1, "invalid ID"},
+		{"edit unknown id", []string{"edit", "9", "x"}, 1, "not found"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,6 +115,15 @@ func TestErrorMessages(t *testing.T) {
 		{"empty text", []string{"add", " "}, "todo: text is empty\n"},
 		{"unknown ID", []string{"done", "9"}, "todo: task 9: not found\n"},
 		{"non-numeric ID", []string{"done", "abc"}, "todo: done: invalid ID \"abc\"\n"},
+		{"remove without ID", []string{"remove"}, "todo: remove: expected exactly one ID\n"},
+		{"remove with two IDs", []string{"remove", "1", "2"}, "todo: remove: expected exactly one ID\n"},
+		{"remove non-numeric ID", []string{"remove", "abc"}, "todo: remove: invalid ID \"abc\"\n"},
+		{"remove unknown ID", []string{"remove", "9"}, "todo: task 9: not found\n"},
+		{"edit without args", []string{"edit"}, "todo: edit: expected an ID and the new text\n"},
+		{"edit without text", []string{"edit", "1"}, "todo: edit: expected an ID and the new text\n"},
+		{"edit non-numeric ID", []string{"edit", "abc", "x"}, "todo: edit: invalid ID \"abc\"\n"},
+		{"edit unknown ID", []string{"edit", "9", "x"}, "todo: task 9: not found\n"},
+		{"edit empty text", []string{"edit", "1", " ", ""}, "todo: text is empty\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -139,4 +174,6 @@ func TestSaveErrors(t *testing.T) {
 	}
 	t.Run("add", func(t *testing.T) { check(t, setup(t), "add", "y") })
 	t.Run("done", func(t *testing.T) { check(t, setup(t), "done", "1") })
+	t.Run("remove", func(t *testing.T) { check(t, setup(t), "remove", "1") })
+	t.Run("edit", func(t *testing.T) { check(t, setup(t), "edit", "1", "y") })
 }
