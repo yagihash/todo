@@ -45,11 +45,14 @@ jobs:
               - 'ghalint.yml'
               - '.github/ghalint.yaml'
               - '.github/ghalint.yml'
-            # go: Go のソースとモジュールだけ。ci.yml や .octocov.yml は含めない（go.mod が無いうちは setup-go が失敗する）。
+            # go: Go のソースとモジュールファイルに加えて、それらの検査方法を定義するファイル（ci.yml と .octocov.yml）。
+            # これらが変わったときも go ジョブを走らせて、変更が通ることを確かめる。
             go:
               - '**/*.go'
               - 'go.mod'
               - 'go.sum'
+              - '.github/workflows/ci.yml'
+              - '.octocov.yml'
 
   check-actions-security:
     needs: changes
@@ -111,6 +114,9 @@ jobs:
 
       - name: Vet
         run: go vet ./...
+
+      - name: Staticcheck
+        run: go tool staticcheck ./...
 
       # CI checks the tests that listen on local ports, which cannot run in the agents' sandbox.
       - name: Test
