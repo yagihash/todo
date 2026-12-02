@@ -1,0 +1,182 @@
+package todo
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const (
+	propSeed      = 20240527
+	propSequences = 600
+	propSaveEvery = 5
+	propMaxOps    = 50
+)
+
+// propTexts are the texts the generator picks from; the blank ones must be
+// refused and the others kept after trimming.
+var propTexts = []string{"", " ", "\t\n", "a", "buy milk", "  padded  ", "日本語 task", "with \"quotes\" and \\"}
+
+// TestListProperties applies random operations to a list and checks the
+// invariants after each one. Sequence n uses the seed propSeed+n; a failure
+// names the seed, so the sequence can be run again with propRun.
+func TestListProperties(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for n := range propSequences {
+		seed := uint64(propSeed + n)
+		// Save fsyncs, which is slow, so only every propSaveEvery-th sequence
+		// is saved and loaded back, once at its end.
+		if err := propRun(seed, path, n%propSaveEvery == 0); err != nil {
+			t.Fatalf("seed %d (sequence %d): %v", seed, n, err)
+		}
+	}
+}
+
+// propRun runs one random sequence and returns the first broken invariant.
+func propRun(seed uint64, path string, save bool) error {
+	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
+	l := &List{}
+	var model []Task
+	maxGiven := 0
+	ops := 1 + rng.IntN(propMaxOps)
+
+	for step := 1; step <= ops; step++ {
+		before := l.Clone()
+		desc, failed, problem := propApply(rng, l, &model, &maxGiven)
+		where := fmt.Sprintf("step %d, %s", step, desc)
+		if problem != nil {
+			return fmt.Errorf("%s: %v", where, problem)
+		}
+
+		if failed && (!slices.Equal(l.Tasks(), before.Tasks()) || l.nextID != before.nextID) {
+			return fmt.Errorf("%s: failed but changed the list: before %v/%d, after %v/%d",
+				where, before.Tasks(), before.nextID, l.Tasks(), l.nextID)
+		}
+		if got := l.Tasks(); !slices.Equal(got, model) {
+			return fmt.Errorf("%s: tasks %v differ from the model %v", where, got, model)
+		}
+		seen := map[int]bool{}
+		for _, task := range l.Tasks() {
+			if task.ID <= 0 || seen[task.ID] {
+				return fmt.Errorf("%s: ID %d is not positive or not unique in %v", where, task.ID, l.Tasks())
+			}
+			seen[task.ID] = true
+		}
+		// The next ID must be greater than every ID given out so far, also
+		// after removes.
+		next, err := l.Clone().Add("probe")
+		if err != nil {
+			return fmt.Errorf("%s: add a probe: %v", where, err)
+		}
+		if next.ID <= maxGiven {
+			return fmt.Errorf("%s: next ID %d is not above the largest given out, %d", where, next.ID, maxGiven)
+		}
+		if save && step == ops {
+			if err := propRoundTrip(l, path); err != nil {
+				return fmt.Errorf("%s: %v", where, err)
+			}
+		}
+	}
+	return nil
+}
+
+// propRoundTrip saves the list, loads it and compares the tasks and the counter.
+func propRoundTrip(l *List, path string) error {
+	if err := l.Save(path); err != nil {
+		return fmt.Errorf("save: %v", err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		return fmt.Errorf("load: %v", err)
+	}
+	if !slices.Equal(got.Tasks(), l.Tasks()) {
+		return fmt.Errorf("load gave %v, saved %v", got.Tasks(), l.Tasks())
+	}
+	if got.nextID != l.nextID {
+		return fmt.Errorf("load gave next ID %d, saved %d", got.nextID, l.nextID)
+	}
+	return nil
+}
+
+// propApply picks one random operation and applies it to the list and to the
+// model, and keeps the largest given ID up to date. It returns a description,
+// whether the operation returned an error, and a problem when that does not
+// match what the model expects.
+func propApply(rng *rand.Rand, l *List, model *[]Task, maxGiven *int) (desc string, failed bool, problem error) {
+	// pick returns the ID of a task in the model about half of the time, and
+	// otherwise any ID, which may be unknown, zero or negative.
+	pick := func() int {
+		if len(*model) > 0 && rng.IntN(2) == 0 {
+			return (*model)[rng.IntN(len(*model))].ID
+		}
+		return rng.IntN(*maxGiven+5) - 1
+	}
+	at := func(id int) int {
+		return slices.IndexFunc(*model, func(t Task) bool { return t.ID == id })
+	}
+	text := propTexts[rng.IntN(len(propTexts))]
+	trimmed := strings.TrimSpace(text)
+
+	var err error
+	var wantFail bool
+	switch rng.IntN(5) {
+	case 0:
+		desc = fmt.Sprintf("Add(%q)", text)
+		var task Task
+		task, err = l.Add(text)
+		wantFail = trimmed == ""
+		if err == nil {
+			*maxGiven = max(*maxGiven, task.ID)
+			*model = append(*model, task)
+		}
+	case 1:
+		id := pick()
+		desc = fmt.Sprintf("Remove(%d)", id)
+		i := at(id)
+		_, err = l.Remove(id)
+		wantFail = i < 0
+		if !wantFail {
+			*model = slices.Delete(*model, i, i+1)
+		}
+	case 2:
+		id := pick()
+		desc = fmt.Sprintf("Edit(%d, %q)", id, text)
+		i := at(id)
+		_, err = l.Edit(id, text)
+		wantFail = i < 0 || trimmed == ""
+		if !wantFail {
+			(*model)[i].Text = trimmed
+		}
+	case 3:
+		id := pick()
+		place := rng.IntN(len(*model)+5) - 2
+		desc = fmt.Sprintf("Move(%d, %d)", id, place)
+		i := at(id)
+		_, err = l.Move(id, place)
+		wantFail = i < 0 || place < 1 || place > len(*model)
+		if !wantFail {
+			task := (*model)[i]
+			*model = slices.Delete(*model, i, i+1)
+			*model = slices.Insert(*model, place-1, task)
+		}
+	default:
+		id := pick()
+		done := rng.IntN(2) == 0
+		desc = fmt.Sprintf("SetDone(%d, %t)", id, done)
+		i := at(id)
+		_, err = l.SetDone(id, done)
+		wantFail = i < 0
+		if !wantFail {
+			(*model)[i].Done = done
+		}
+	}
+	if wantFail && err == nil {
+		problem = fmt.Errorf("succeeded, want an error")
+	} else if !wantFail && err != nil {
+		problem = fmt.Errorf("failed: %v", err)
+	}
+	return desc, err != nil, problem
+}

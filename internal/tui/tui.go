@@ -23,19 +23,37 @@ const (
 
 // Model is the state of the TUI. It implements tea.Model.
 type Model struct {
-	list     *todo.List
-	path     string
-	cursor   int
-	message  string
-	input    []rune // the text typed so far, in input mode
-	inputOn  bool   // keys go to the input line, not to the list
-	editing  bool   // input mode edits the task editID; otherwise it adds one
-	editID   int
-	removeID int  // the task asked to be removed, when removing is true
-	removing bool // the next key answers "remove ...?"
-	width    int  // size of the terminal; 0 until the first tea.WindowSizeMsg
-	height   int
-	top      int // index of the first task shown, when the list is scrolled
+	list    *todo.List
+	path    string
+	cursor  int
+	message string
+	mode    mode
+	width   int // size of the terminal; 0 until the first tea.WindowSizeMsg
+	height  int
+	top     int // index of the first task shown, when the list is scrolled
+}
+
+// modeKind says what the keys do.
+type modeKind int
+
+const (
+	modeList          modeKind = iota // keys move around the list and start the other modes
+	modeAdd                           // keys go to the input line, which adds a task
+	modeEdit                          // keys go to the input line, which edits a task
+	modeConfirmRemove                 // the next key answers "remove ...?"
+)
+
+// mode is what the TUI is doing, with the data that belongs to it. The zero
+// value is modeList.
+type mode struct {
+	kind  modeKind
+	id    int    // the task being edited (modeEdit) or asked to be removed (modeConfirmRemove)
+	input []rune // the text typed so far (modeAdd and modeEdit)
+}
+
+// typing reports whether keys go to the input line.
+func (m Model) typing() bool {
+	return m.mode.kind == modeAdd || m.mode.kind == modeEdit
 }
 
 var _ tea.Model = Model{}
@@ -62,9 +80,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if paste, ok := msg.(tea.PasteMsg); ok {
-		if m.inputOn {
+		if m.typing() {
 			m.message = ""
-			m.input = append(m.input, dropControls(paste.Content)...)
+			m.mode.input = append(m.mode.input, dropControls(paste.Content)...)
 		}
 		return m, nil
 	}
@@ -73,12 +91,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.message = ""
-	if m.inputOn {
+	switch m.mode.kind {
+	case modeAdd, modeEdit:
 		return m.updateInput(key)
-	}
-	if m.removing {
+	case modeConfirmRemove:
 		return m.updateRemove(key)
 	}
+	return m.updateList(key)
+}
+
+// updateList handles a key in modeList.
+func (m Model) updateList(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	n := len(m.list.Tasks())
 	switch key.Keystroke() {
 	case "q", "ctrl+c":
@@ -104,20 +127,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toggle()
 		}
 	case "a":
-		m.inputOn, m.editing = true, false
-		m.input = nil
+		m.mode = mode{kind: modeAdd}
 	case "d":
 		if n > 0 {
 			t := m.list.Tasks()[m.cursor]
-			m.removing, m.removeID = true, t.ID
+			m.mode = mode{kind: modeConfirmRemove, id: t.ID}
 			m.message = fmt.Sprintf("remove %d %q? y to confirm", t.ID, todo.Safe(t.Text))
 		}
 	case "e":
 		if n > 0 {
 			t := m.list.Tasks()[m.cursor]
-			m.inputOn, m.editing, m.editID = true, true, t.ID
-			m.input = dropControls(t.Text)
-			if len(m.input) != len([]rune(t.Text)) {
+			m.mode = mode{kind: modeEdit, id: t.ID, input: dropControls(t.Text)}
+			if len(m.mode.input) != len([]rune(t.Text)) {
 				m.message = droppedMessage
 			}
 		}
@@ -134,7 +155,7 @@ func (m Model) updateRemove(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "y":
 		m.remove()
 	default:
-		m.removing = false
+		m.mode = mode{}
 	}
 	return m, nil
 }
@@ -219,18 +240,18 @@ func failMessage(id int, err error) string {
 // confirmation ends. If saving fails, the error is put on the message line and
 // the confirmation stays.
 func (m *Model) remove() {
-	id := m.removeID
+	id := m.mode.id
 	err := m.apply(id, 0, func(l *todo.List) error {
 		_, err := l.Remove(id)
 		return err
 	})
 	if err != nil {
 		if errors.Is(err, todo.ErrNotFound) {
-			m.removing = false
+			m.mode = mode{}
 		}
 		return
 	}
-	m.removing = false
+	m.mode = mode{}
 }
 
 // updateInput handles a key in input mode.
@@ -239,16 +260,15 @@ func (m Model) updateInput(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+c":
 		return m, tea.Quit
 	case "esc":
-		m.inputOn, m.editing = false, false
-		m.input = nil
+		m.mode = mode{}
 	case "enter":
 		m.confirm()
 	case "backspace":
-		if len(m.input) > 0 {
-			m.input = m.input[:len(m.input)-1]
+		if len(m.mode.input) > 0 {
+			m.mode.input = m.mode.input[:len(m.mode.input)-1]
 		}
 	default:
-		m.input = append(m.input, dropControls(key.Text)...)
+		m.mode.input = append(m.mode.input, dropControls(key.Text)...)
 	}
 	return m, nil
 }
@@ -258,9 +278,9 @@ func (m Model) updateInput(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // when the lock cannot be had. If the task being edited is gone, or saving
 // fails, the error is put on the message line and the input mode ends.
 func (m *Model) confirm() {
-	text, id := string(m.input), m.editID
+	text, id := string(m.mode.input), m.mode.id
 	var err error
-	if m.editing {
+	if m.mode.kind == modeEdit {
 		err = m.apply(id, id, func(l *todo.List) error {
 			_, err := l.Edit(id, text)
 			return err
@@ -278,8 +298,7 @@ func (m *Model) confirm() {
 	if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) {
 		return
 	}
-	m.inputOn, m.editing = false, false
-	m.input = nil
+	m.mode = mode{}
 }
 
 // indexOf returns the index of the task with the ID, or the last index.
@@ -337,7 +356,7 @@ func (m Model) View() tea.View {
 // fixedLines is the number of lines that are always there below the tasks:
 // the input line when it is on, the message line and the help line.
 func (m Model) fixedLines() int {
-	if m.inputOn {
+	if m.typing() {
 		return 3
 	}
 	return 2
@@ -433,17 +452,17 @@ func (m Model) render() string {
 		}
 	}
 	pr, hp := addPrompt, addHelp
-	if m.editing {
+	if m.mode.kind == modeEdit {
 		pr, hp = editPrompt, editHelp
 	}
 	var tail []string
-	if m.inputOn {
-		tail = append(tail, m.fit(pr+todo.Safe(string(m.input))))
+	if m.typing() {
+		tail = append(tail, m.fit(pr+todo.Safe(string(m.mode.input))))
 	}
 	tail = append(tail, m.fit(todo.Safe(m.message)))
-	if m.inputOn {
+	if m.typing() {
 		tail = append(tail, m.fit(hp))
-	} else if m.removing {
+	} else if m.mode.kind == modeConfirmRemove {
 		tail = append(tail, m.fit(removeHelp))
 	} else {
 		tail = append(tail, m.fit(help))
