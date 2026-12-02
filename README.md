@@ -17,10 +17,14 @@ Or run it directly: `go run ./cmd/todo list`.
 - `todo list` prints all tasks in the order of the list (ID order unless tasks were moved), then a summary line such as `3 tasks, 1 done` (nothing at all when there are no tasks). The IDs are right-aligned to the width of the largest ID printed.
   `todo list --open` prints only the tasks that are not done and `todo list --done` only the done ones, in the same order and without the summary line; nothing is printed when none match. The two flags cannot be combined.
   `todo list --no-summary` leaves out the summary line, so that a script can read one task per line (`todo list --no-summary | wc -l` counts the tasks); it can be combined with `--open` or `--done`, which never print it.
+  `todo list` prints the tags of a task after its text as ` #a #b` (sorted). `todo list --tag TAG` (or `--tag=TAG`) shows only the tasks that have the tag; give `--tag` several times to require every tag. A leading `#` is accepted; an invalid tag or a missing value exits with 2. It combines with `--open`, `--done` and `--no-summary`; the summary line counts only the tasks shown, and `--open`/`--done` still print no summary.
+  `todo list` marks a task of high priority with `!` and of low priority with `.` in the column just before the checkbox (the second space between the ID and `[`): `1 ![ ] text`, `2 .[x] text`. A normal task prints as before: `3  [ ] text`. `todo list --prio high|normal|low` shows only the tasks with that priority, and `todo list --sort prio` shows high, then normal, then low, keeping the saved order inside each group (the file does not change). A value other than these exits with 2. Both combine with `--open`, `--done`, `--tag` and `--no-summary`.
+- `todo prio ID high|normal|low` sets the priority of a task and prints it. An invalid value or an unknown ID exits with 1 and changes nothing; a missing argument or an ID that is not a number prints the usage and exits with 2.
 - `todo done ID` marks a task as done and prints it.
 - `todo remove ID` removes a task and prints it.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
 - `todo move ID POS` moves a task to line POS of what `todo list` shows (counted from 1) and prints it. POS must be between 1 and the number of tasks; moving a task to the place it already has changes nothing and is not an error.
+- `todo tag ID TAG...` adds one or more tags to a task and prints it; `todo untag ID TAG...` removes them. A tag is 1 to 32 characters of lowercase letters, digits and `-`, not starting or ending with `-`; a leading `#` is optional and dropped. A task has at most 10 tags. Tags already there (or missing, for `untag`) are not an error. Nothing changes when a command fails. A missing ID or tag, or an ID that is not a number, prints the usage and exits with 2.
 - `todo tui` opens a terminal UI to browse, add, edit and remove tasks.
 - `todo completion SHELL` prints the completion script of `bash`, `zsh` or `fish` (see [Completion](#completion)).
 
@@ -38,6 +42,13 @@ $ todo list
 $ todo add "walk dog"
 2  [ ] walk dog
 $ todo edit 2 "walk the dog"
+2  [ ] walk the dog
+$ todo tag 2 home #pets
+2  [ ] walk the dog
+$ todo list --tag pets
+2  [ ] walk the dog #home #pets
+1 task, 0 done
+$ todo untag 2 home
 2  [ ] walk the dog
 $ todo remove 1
 1  [x] buy milk
@@ -88,7 +99,7 @@ Errors go to standard error with exit code 1. `todo` with no arguments prints th
 
 `todo completion SHELL` prints a completion script. It completes the commands,
 the flags of `list`, the shells of `completion`, and the IDs of `done`,
-`remove`, `edit` and `move` (with the text of each task as the hint, where the
+`remove`, `edit`, `move`, `tag` and `untag` (with the text of each task as the hint, where the
 shell shows one). Load it in the shell you use:
 
 ```sh
@@ -121,7 +132,8 @@ The IDs are read by running `todo` itself, so `todo` must be found in `PATH`.
 
 - `j` or down, `k` or up: move the cursor.
 - `K`, `J`: move the task under the cursor one place up or down and save; the cursor goes with it. Nothing happens at the first or last place.
-- space or enter: toggle the done state of the task under the cursor.
+- space: toggle the done state of the task under the cursor.
+- enter: show or hide the note of the task under the cursor, indented below its row. One note is open at a time; a task without a note says so on the message line. Notes are edited on the command line, not here.
 - `a`: add a task. Type the text, then enter to add it or esc to cancel.
 - `e`: edit the task under the cursor. The text is put in the input line; change it, then enter to save or esc to cancel.
 - `d`: remove the task under the cursor. The screen asks `remove 3 "text"? y to confirm`; `y` removes it, any other key cancels.
@@ -153,7 +165,7 @@ removed when no `todo` is running.
 ## Several processes at once
 
 Several `todo` processes may be used at the same time, for example `todo add`
-in two terminals while `todo tui` is open. `add`, `done`, `remove`, `edit` and `move`
+in two terminals while `todo tui` is open. `add`, `done`, `remove`, `edit`, `move`, `tag` and `untag`
 take a lock on a file next to the list (`todos.json.lock`) for their whole
 read, change and save, so no update is lost. `todo list` does not wait for the
 lock and never sees a half-written file. If the lock is not free after 5

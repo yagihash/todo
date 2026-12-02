@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,29 +69,132 @@ func TestMove(t *testing.T) {
 }
 
 func TestToggle(t *testing.T) {
-	for name, key := range map[string]tea.KeyPressMsg{"space": space, "enter": enter} {
-		t.Run(name, func(t *testing.T) {
-			m, path := newModel(t, "a", "b")
-			m, _ = press(t, m, down, key)
-			if got := m.list.Tasks(); got[0].Done || !got[1].Done {
-				t.Fatalf("tasks = %+v", got)
+	m, path := newModel(t, "a", "b")
+	m, _ = press(t, m, down, space)
+	if got := m.list.Tasks(); got[0].Done || !got[1].Done {
+		t.Fatalf("tasks = %+v", got)
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Tasks(); got[0].Done || !got[1].Done {
+		t.Fatalf("saved tasks = %+v", got)
+	}
+	m, _ = press(t, m, space)
+	l, err = todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Tasks()[1].Done || m.list.Tasks()[1].Done {
+		t.Fatal("second toggle did not undo the first")
+	}
+}
+
+func TestEnterDoesNotToggle(t *testing.T) {
+	m, _ := newModel(t, "a")
+	m, _ = press(t, m, enter)
+	if m.list.Tasks()[0].Done {
+		t.Fatal("enter toggled done")
+	}
+}
+
+// withNotes returns a model of tasks a, b, c where the notes are set by id.
+func withNotes(t *testing.T, notes map[int]string) Model {
+	t.Helper()
+	m, path := newModel(t, "a", "b", "c")
+	other(t, path, func(l *todo.List) error {
+		for id, n := range notes {
+			if _, err := l.SetNote(id, n); err != nil {
+				return err
 			}
-			l, err := todo.Load(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := l.Tasks(); got[0].Done || !got[1].Done {
-				t.Fatalf("saved tasks = %+v", got)
-			}
-			m, _ = press(t, m, key)
-			l, err = todo.Load(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if l.Tasks()[1].Done || m.list.Tasks()[1].Done {
-				t.Fatal("second toggle did not undo the first")
-			}
-		})
+		}
+		return nil
+	})
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.list = l
+	return m
+}
+
+func TestNoteShowHide(t *testing.T) {
+	m := withNotes(t, map[int]string{1: "one\ntwo", 2: "other"})
+	m, _ = press(t, m, enter)
+	want := "> 1  [ ] a\n    one\n    two\n  2  [ ] b\n  3  [ ] c\n\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+	m, _ = press(t, m, down, enter) // only one note at a time
+	want = "  1  [ ] a\n> 2  [ ] b\n    other\n  3  [ ] c\n\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+	m, _ = press(t, m, enter)
+	want = "  1  [ ] a\n> 2  [ ] b\n  3  [ ] c\n\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+}
+
+func TestNoteNone(t *testing.T) {
+	m := withNotes(t, map[int]string{1: "x"})
+	m, _ = press(t, m, enter, down, enter)
+	if m.message != "task 2 has no note" || m.noteID != 1 {
+		t.Fatalf("message = %q, noteID = %d", m.message, m.noteID)
+	}
+}
+
+func TestNoteSafeAndFit(t *testing.T) {
+	m := withNotes(t, map[int]string{1: "a\x1b[31mb\nc\u202ed\nあいうえおかき"})
+	m = withSize(m, 10, 20)
+	m, _ = press(t, m, enter)
+	got := m.View().Content
+	for _, bad := range []string{"\x1b", "\u202e"} {
+		if strings.Contains(got, bad) {
+			t.Fatalf("View has %q: %q", bad, got)
+		}
+	}
+	want := "> 1  [ ] a\n    a\uFFFD[31…\n    c\uFFFDd\n    あい…\n"
+	if !strings.HasPrefix(got, want) {
+		t.Fatalf("View = %q, want prefix %q", got, want)
+	}
+}
+
+func TestNoteScroll(t *testing.T) {
+	var lines []string
+	for i := range 10 {
+		lines = append(lines, fmt.Sprintf("line%d", i))
+	}
+	m := withNotes(t, map[int]string{1: strings.Join(lines, "\n")})
+	m = withSize(m, 40, 6)
+	m, _ = press(t, m, enter)
+	for _, k := range []tea.KeyPressMsg{ch('j'), ch('j'), ch('k'), ch('k')} {
+		got := strings.Split(m.View().Content, "\n")
+		if len(got) > 7 { // at most 6 lines and the final newline
+			t.Fatalf("View = %q", m.View().Content)
+		}
+		if !strings.Contains(m.View().Content, fmt.Sprintf("> %d ", m.list.Tasks()[m.cursor].ID)) {
+			t.Fatalf("cursor off screen: %q", m.View().Content)
+		}
+		m, _ = press(t, m, k)
+	}
+}
+
+func TestNoteCloses(t *testing.T) {
+	m := withNotes(t, map[int]string{1: "x"})
+	path := m.path
+	m, _ = press(t, m, enter)
+	other(t, path, func(l *todo.List) error { _, err := l.SetNote(1, ""); return err })
+	m, _ = press(t, m, space)
+	if m.noteID != 0 || strings.Contains(m.View().Content, "    x") {
+		t.Fatalf("note still open: %q", m.View().Content)
+	}
+	m = withNotes(t, map[int]string{1: "x"})
+	m, _ = press(t, m, enter, ch('d'), ch('y'))
+	if m.noteID != 0 || len(m.list.Tasks()) != 2 {
+		t.Fatalf("noteID = %d", m.noteID)
 	}
 }
 
