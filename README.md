@@ -30,7 +30,10 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
   - `mon` … `sun`: the next such day after today, never today (on a Monday, `mon` is 7 days away)
 
   Days are counted on the calendar, so a daylight saving change does not shift them. An invalid date or an unknown ID exits with 1 and changes nothing; a missing ID or date, an ID that is not a number, both a date and `--clear`, or an unknown flag prints the usage and exits with 2. `todo show` prints the due date after the task as `(due YYYY-MM-DD)`.
-- `todo done ID` marks a task as done and prints it.
+- `todo done ID` marks a task as done and prints it. When the task repeats (see `todo repeat`), the next task is added and printed on a second line, as `next: ` and the task in the form of `todo list`, with its new ID and due date.
+- `todo repeat ID RULE` makes a task repeat and prints it as `todo list` does; `todo repeat ID --off` turns repeating off. RULE is one of `daily`, `weekly` (every 7 days), `monthly` or `every Nd` (every N days, N from 1 to 365 with no leading zero), in lowercase. `every Nd` can be given as two words (`todo repeat 1 every 3d`) or as one quoted argument (`todo repeat 1 "every 3d"`); the other rules are one word. A missing ID or rule, an ID that is not a number, both a rule and `--off`, or an unknown flag prints the usage and exits with 2; an invalid rule or an unknown ID prints one error line, exits with 1 and leaves the file unchanged. `todo list` and `todo show` print a task with a rule with its rule in brackets at the end of the line (after the due date and the tags), as in ` [every 3d]` or ` [monthly]`; a task without a rule prints as before.
+
+  When a repeating task is marked done (`todo done`, or in the terminal UI), a new task is added right after it: a new ID, the same text, tags, priority, note and rule, not done, and the next due date. The next due date is one step after the due date of the task, or after today when it has none. A task that is marked not done and then done again adds another task; marking a done task done again adds none. Days are counted on the calendar. `monthly` keeps the day of the month and moves to the next month; when that month is shorter, it takes the last day of that month (January 31 gives February 28, or 29 in a leap year), and the clamped day is not remembered: the date after January 31 is February 28 and the one after that is March 28, not March 31. If no ID is left or the next date is after the year 9999, `todo done` fails and changes nothing.
 - `todo remove ID` removes a task and prints it. The task goes to the trash and stays there for 30 days; after that it is dropped.
 - `todo trash` lists the trashed tasks, one per line, with the ID right-aligned, the day it was removed (`YYYY-MM-DD`, local time) and the text, oldest removal first. An empty trash prints nothing. `todo restore ID` puts a trashed task back at the end of the list with its ID and prints it like `add`; an unknown ID is an error (exit 1), a missing or non-numeric ID prints the usage and exits with 2. `todo purge` empties the trash for good and prints `purged N tasks` (`purged 1 task` for one). Purged and expired tasks never get their ID back. The TUI's `d` also moves the task to the trash.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
@@ -177,8 +180,8 @@ Errors go to standard error with exit code 1. `todo` with no arguments prints th
 
 `todo completion SHELL` prints a completion script. It completes the commands,
 the flags of `list`, the formats of `export --format` and `import --format` (and file names for `import`), the shells of `completion`, and the IDs of `done`,
-`remove`, `restore` (from the trash), `edit`, `move`, `tag` and `untag` (with the text of each task as the hint, where the
-shell shows one). Load it in the shell you use:
+`remove`, `restore` (from the trash), `edit`, `move`, `tag`, `untag` and `repeat` (with the text of each task as the hint, where the
+shell shows one), and the rule words after the ID of `repeat`. Load it in the shell you use:
 
 ```sh
 # bash: add to ~/.bashrc
