@@ -1,0 +1,56 @@
+name: Fuzz
+
+on:
+  schedule:
+    # Once a day, 18:00 UTC.
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - uses: cicd-sensor/cicd-sensor-action@2bc31a18949a77cd5f5bd452f24f00fbb507cdf6 # v0.0.41
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No cache: a shared Actions cache can be poisoned, and the module set is small.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # Run every Fuzz function for 60s. A failing target does not stop the others; the step fails at the end.
+      - name: Fuzz
+        run: |
+          failed=0
+          while IFS=: read -r file name; do
+            pkg="./$(dirname "$file")"
+            echo "::group::$name ($pkg)"
+            if ! go test -run '^$' -fuzz "^${name}\$" -fuzztime 60s "$pkg"; then
+              failed=1
+            fi
+            echo "::endgroup::"
+          done < <(grep -rHoE --include='*_test.go' '^func Fuzz[A-Za-z0-9_]*' . | sed -E 's/:func /:/')
+          exit "$failed"
+
+      # Go writes the failing input to testdata/fuzz/<FuzzName>/ of the package. Collect the files that are not in the repository yet.
+      - name: Collect new fuzz inputs
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/fuzz-inputs"
+          git ls-files --others --exclude-standard -z -- '*testdata/fuzz/*' |
+            xargs -0 -r cp --parents -t "$RUNNER_TEMP/fuzz-inputs"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-inputs
+          path: ${{ runner.temp }}/fuzz-inputs
+          if-no-files-found: warn
