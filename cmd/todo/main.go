@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -84,6 +85,16 @@ func formatWidth(t todo.Task, width int) string {
 	return fmt.Sprintf("%*d  [%s] %s", width, t.ID, mark, todo.Safe(t.Text))
 }
 
+// formatListLine formats a task for list: formatWidth followed by its tags as
+// " #a #b".
+func formatListLine(t todo.Task, width int) string {
+	s := formatWidth(t, width)
+	for _, tag := range t.Tags {
+		s += " #" + tag
+	}
+	return s
+}
+
 // idWidth returns the number of digits of the largest ID in tasks.
 func idWidth(tasks []todo.Task) int {
 	w := 0
@@ -118,7 +129,22 @@ func add(args []string, stdout, stderr io.Writer, path string) int {
 
 func list(args []string, stdout, stderr io.Writer, path string) int {
 	var open, doneOnly, noSummary bool
-	for _, a := range args {
+	var tags []string
+	usageErr := func(err error) int {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	addTag := func(v string) error {
+		tag, err := todo.NormalizeTag(v)
+		if err != nil {
+			return err
+		}
+		tags = append(tags, tag)
+		return nil
+	}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch {
 		case a == "--open":
 			open = true
@@ -126,6 +152,18 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 			doneOnly = true
 		case a == "--no-summary":
 			noSummary = true
+		case a == "--tag":
+			if i+1 >= len(args) {
+				return usageErr(fmt.Errorf("list: --tag needs a value"))
+			}
+			i++
+			if err := addTag(args[i]); err != nil {
+				return usageErr(fmt.Errorf("list: %w", err))
+			}
+		case strings.HasPrefix(a, "--tag="):
+			if err := addTag(strings.TrimPrefix(a, "--tag=")); err != nil {
+				return usageErr(fmt.Errorf("list: %w", err))
+			}
 		case strings.HasPrefix(a, "-"):
 			return fail(stderr, fmt.Errorf("list: unknown flag %q", a))
 		default:
@@ -140,6 +178,15 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 		return fail(stderr, err)
 	}
 	tasks := l.Tasks()
+	if len(tags) > 0 {
+		var shown []todo.Task
+		for _, t := range tasks {
+			if hasAll(t.Tags, tags) {
+				shown = append(shown, t)
+			}
+		}
+		tasks = shown
+	}
 	if open || doneOnly {
 		var shown []todo.Task
 		for _, t := range tasks {
@@ -149,14 +196,14 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 		}
 		w := idWidth(shown)
 		for _, t := range shown {
-			fmt.Fprintln(stdout, formatWidth(t, w))
+			fmt.Fprintln(stdout, formatListLine(t, w))
 		}
 		return 0
 	}
 	n := 0
 	w := idWidth(tasks)
 	for _, t := range tasks {
-		fmt.Fprintln(stdout, formatWidth(t, w))
+		fmt.Fprintln(stdout, formatListLine(t, w))
 		if t.Done {
 			n++
 		}
@@ -169,6 +216,16 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 		fmt.Fprintf(stdout, "%d %s, %d done\n", len(tasks), word, n)
 	}
 	return 0
+}
+
+// hasAll reports whether have contains every tag in want.
+func hasAll(have, want []string) bool {
+	for _, w := range want {
+		if !slices.Contains(have, w) {
+			return false
+		}
+	}
+	return true
 }
 
 func done(args []string, stdout, stderr io.Writer, path string) int {
