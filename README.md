@@ -63,7 +63,7 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
       "done": true,
       ...
   ```
-- `todo backup` copies the save file to `<file>.YYYYMMDD-HHMMSS.bak` (local time) in the same directory, prints the path on one line and exits with 0. At most 10 backups are kept: the oldest are removed. A missing save file, or a second backup in the same second, prints one line on standard error and exits with 1. `todo backup --list` prints the backups, newest first, one per line with the date and the path (nothing when there are none).
+- `todo backup` copies the save file to `<file>.YYYYMMDD-HHMMSS.bak` (UTC) in the same directory, prints the path on one line and exits with 0. At most 10 backups are kept: the oldest are removed. A missing save file, or a second backup in the same second, prints one line on standard error and exits with 1. `todo backup --list` prints the backups, newest first, one per line with the date and the path (nothing when there are none).
 - `todo restore-backup FILE` replaces the save file with the backup FILE and exits with 0. A missing or invalid FILE prints one line on standard error and exits with 1 (the save file is not changed); a missing or an extra argument exits with 2. Example:
 
   ```console

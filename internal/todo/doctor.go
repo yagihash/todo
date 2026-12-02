@@ -85,7 +85,7 @@ func diagnose(target string) *diagnosis {
 
 func (d *diagnosis) checkFile(target string, fi fs.FileInfo) {
 	if runtime.GOOS != "windows" && fi.Mode().Perm()&^0o600 != 0 {
-		d.add(ProblemMode, true, "the file mode is %04o, wider than 0600", fi.Mode().Perm())
+		d.add(ProblemMode, true, "the file mode is %04o, which allows more than 0600", fi.Mode().Perm())
 	}
 	data, err := os.ReadFile(target)
 	if err != nil {
@@ -97,7 +97,7 @@ func (d *diagnosis) checkFile(target string, fi fs.FileInfo) {
 		if errors.Is(err, ErrInvalidFile) {
 			d.add(ProblemInvalidFormat, false, "the file is neither a list of tasks nor an object with next_id and tasks")
 		} else {
-			d.add(ProblemNotJSON, false, "the file does not parse as JSON")
+			d.add(ProblemNotJSON, false, "the file does not parse as a todo file")
 		}
 		return
 	}
@@ -181,7 +181,7 @@ func (d *diagnosis) checkLock(target string) {
 
 // Fix repairs the fixable problems of the save file at path and returns the
 // ones it repaired: it raises next_id above the largest ID, narrows the mode
-// to 0600 and removes the backups beyond MaxBackups. It takes the lock that
+// to at most 0600 and removes the backups beyond MaxBackups. It takes the lock that
 // Update takes and writes with the same atomic save. A file it cannot parse is
 // not touched, and neither is a missing one. Problems that are not fixable are
 // left alone; use Check to see them. When the lock cannot be taken (also when
@@ -214,7 +214,7 @@ func Fix(path string) ([]Problem, error) {
 		case ProblemNextID:
 			err = d.fixNextID(path, target)
 		case ProblemMode:
-			err = os.Chmod(target, 0o600)
+			err = d.fixMode(target)
 		case ProblemBackups:
 			for _, b := range d.backups[MaxBackups:] {
 				if rerr := os.Remove(b.Path); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
@@ -231,6 +231,16 @@ func Fix(path string) ([]Problem, error) {
 	return fixed, errors.Join(errs...)
 }
 
+// fixMode only takes permissions away: it keeps the owner bits that are set
+// (perm & 0600) and removes all the others, so a mode of 0400 stays 0400.
+func (d *diagnosis) fixMode(target string) error {
+	fi, err := os.Stat(target)
+	if err != nil {
+		return err
+	}
+	return os.Chmod(target, fi.Mode().Perm()&0o600)
+}
+
 // fixNextID rewrites the file with next_id above the largest ID, in the format
 // Save writes. The tasks are kept as they are, also when they have other
 // problems.
@@ -244,5 +254,5 @@ func (d *diagnosis) fixNextID(path, target string) error {
 	if err != nil {
 		return fmt.Errorf("encode for %s: %w", path, err)
 	}
-	return writeAtomic(path, target, append(data, '\n'), 0o600)
+	return writeAtomic(path, target, append(data, '\n'), 0o600, ".todos-*.tmp")
 }

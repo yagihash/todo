@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,15 +44,15 @@ func TestBackupCopiesWithModeAndName(t *testing.T) {
 	}
 }
 
-func TestBackupUsesLocalTime(t *testing.T) {
+func TestBackupUsesUTC(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "todos.json")
 	putFile(t, path, "[]", 0o600)
-	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.FixedZone("x", 9*3600))
 	got, err := Backup(path, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := path + "." + now.Local().Format("20060102-150405") + ".bak"; got != want {
+	if want := path + "." + now.UTC().Format("20060102-150405") + ".bak"; got != want {
 		t.Errorf("path = %s, want %s", got, want)
 	}
 }
@@ -258,5 +259,36 @@ func TestRestoreBackupTakesTheLock(t *testing.T) {
 	}
 	if !errors.Is(err, ErrLocked) {
 		t.Errorf("err = %v, want ErrLocked", err)
+	}
+}
+
+func TestBackupKeepsTheNewFileWhenTheClockWentBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	putFile(t, path, "[]", 0o600)
+	base := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < MaxBackups; i++ {
+		if _, err := Backup(path, base.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := Backup(path, base.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(got); err != nil {
+		t.Errorf("the returned backup is gone: %v", err)
+	}
+	if b, _ := Backups(path); len(b) != MaxBackups {
+		t.Errorf("%d backups, want %d", len(b), MaxBackups)
+	}
+}
+
+func TestRestoreBackupLoadErrorPrefix(t *testing.T) {
+	dir := t.TempDir()
+	broken := filepath.Join(dir, "broken.bak")
+	putFile(t, broken, `"text"`, 0o600)
+	err := RestoreBackup(filepath.Join(dir, "todos.json"), broken)
+	if !errors.Is(err, ErrInvalidFile) || !strings.HasPrefix(err.Error(), "restore "+broken+": ") {
+		t.Errorf("error = %v", err)
 	}
 }
