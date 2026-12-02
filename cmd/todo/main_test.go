@@ -1100,6 +1100,7 @@ func TestListDueErrors(t *testing.T) {
 
 func TestStats(t *testing.T) {
 	setClock(t, 2026, time.March, 12)
+	t.Setenv("COLUMNS", "")
 	path := filepath.Join(t.TempDir(), "todos.json")
 
 	code, out, errs := runCmd(t, path, "stats")
@@ -1138,9 +1139,11 @@ func TestStats(t *testing.T) {
 	if _, out, _ = runCmd(t, path, "stats", "--width", "80"); out != want {
 		t.Fatalf("--width 80 over COLUMNS=40: %q", out)
 	}
-	t.Setenv("COLUMNS", "x")
-	if _, out, _ = runCmd(t, path, "stats"); out != want {
-		t.Fatalf("bad COLUMNS: %q", out)
+	for _, c := range []string{"x", "1001", "9223372036854775807"} {
+		t.Setenv("COLUMNS", c)
+		if _, out, _ = runCmd(t, path, "stats"); out != want {
+			t.Fatalf("COLUMNS=%s: %q", c, out)
+		}
 	}
 	for _, w := range []string{"20", "25", "33", "40", "80", "200"} {
 		_, out, _ = runCmd(t, path, "stats", "--width", w)
@@ -1172,7 +1175,7 @@ func TestStats(t *testing.T) {
 func TestStatsErrors(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "todos.json")
 	for _, args := range [][]string{{"stats", "x"}, {"stats", "--bad"}, {"stats", "--json", "x"},
-		{"stats", "--width", "5"}, {"stats", "--width", "x"}, {"stats", "--width"}, {"stats", "--width=19"}, {"stats", "--width="}} {
+		{"stats", "--width", "5"}, {"stats", "--width", "x"}, {"stats", "--width"}, {"stats", "--width=19"}, {"stats", "--width", "1001"}, {"stats", "--width", "9223372036854775807"}, {"stats", "--width="}} {
 		code, out, errs := runCmd(t, path, args...)
 		if code != 2 || out != "" || !strings.Contains(errs, "usage:") {
 			t.Errorf("%v: code=%d out=%q err=%q", args, code, out, errs)

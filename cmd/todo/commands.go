@@ -81,7 +81,7 @@ var commands = []command{
 		desc: []string{
 			"count the tasks: total, done, open, overdue and per tag;",
 			"--json prints one JSON object instead of a table;",
-			"--width N (at least 20) sizes the bars, default COLUMNS or 80",
+			"--width N (20 to 1000) sizes the bars, default COLUMNS or 80",
 		},
 		flags: []string{"--json", "--width"},
 	},

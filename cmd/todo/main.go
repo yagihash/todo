@@ -830,11 +830,11 @@ func stats(args []string, stdout, stderr io.Writer, path string) int {
 					v = ""
 				}
 			}
-			if n, err := strconv.Atoi(v); err == nil && n >= statsMinWidth {
+			if n, err := strconv.Atoi(v); err == nil && n >= statsMinWidth && n <= statsMaxWidth {
 				width = n
 				continue
 			}
-			msg = fmt.Sprintf("stats: --width needs an integer of at least %d, got %q", statsMinWidth, v)
+			msg = fmt.Sprintf("stats: --width needs an integer from %d to %d, got %q", statsMinWidth, statsMaxWidth, v)
 		} else if len(a) > 1 && strings.HasPrefix(a, "-") {
 			msg = fmt.Sprintf("stats: unknown flag %q", a)
 		} else {
@@ -899,13 +899,16 @@ func stats(args []string, stdout, stderr io.Writer, path string) int {
 	return 0
 }
 
-const statsMinWidth = 20
+const (
+	statsMinWidth = 20
+	statsMaxWidth = 1000
+)
 
 // statsDefaultWidth is the width of the stats bars without --width: COLUMNS
-// when it is a valid integer of at least statsMinWidth, else 80. The standard
+// when it is a valid integer from statsMinWidth to statsMaxWidth, else 80. The standard
 // library cannot ask the terminal for its size portably.
 func statsDefaultWidth() int {
-	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n >= statsMinWidth {
+	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n >= statsMinWidth && n <= statsMaxWidth {
 		return n
 	}
 	return 80
