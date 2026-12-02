@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	help       = "j/k or up/down: move  K/J: move task  space/enter: toggle  a: add  e: edit  d: remove  q: quit"
+	help       = "j/k or up/down: move  K/J: move task  space: toggle  enter: note  a: add  e: edit  d: remove  q: quit"
 	addHelp    = "enter: add  esc: cancel"
 	editHelp   = "enter: save  esc: cancel"
 	removeHelp = "y: remove  any other key: cancel"
@@ -31,6 +31,7 @@ type Model struct {
 	width   int // size of the terminal; 0 until the first tea.WindowSizeMsg
 	height  int
 	top     int // index of the first task shown, when the list is scrolled
+	noteID  int // the task whose note is shown below its row; 0 when none
 }
 
 // modeKind says what the keys do.
@@ -70,6 +71,7 @@ func (m Model) Init() tea.Cmd { return nil }
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	nm := next.(Model)
+	nm.closeStaleNote()
 	nm.scroll()
 	return nm, cmd
 }
@@ -122,9 +124,13 @@ func (m Model) updateList(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.cursor < n-1 {
 			m.moveTask(1)
 		}
-	case "space", "enter":
+	case "space":
 		if n > 0 {
 			m.toggle()
+		}
+	case "enter":
+		if n > 0 {
+			m.toggleNote()
 		}
 	case "a":
 		m.mode = mode{kind: modeAdd}
@@ -241,6 +247,9 @@ func failMessage(id int, err error) string {
 // the confirmation stays.
 func (m *Model) remove() {
 	id := m.mode.id
+	if m.noteID == id {
+		m.noteID = 0
+	}
 	err := m.apply(id, 0, func(l *todo.List) error {
 		_, err := l.Remove(id)
 		return err
@@ -371,39 +380,101 @@ func (m Model) rows() int {
 	return max(m.height-m.fixedLines(), 0)
 }
 
-// span returns how many tasks are shown from index top, given rows lines and
-// n tasks. The markers take a line each, but only when there are at least
-// three lines; with less, the window has no markers.
-func span(top, n, rows int) int {
+// noteIndent is put before each line of a note.
+const noteIndent = "    "
+
+// noteLines returns the lines of the note of task t when it is open, or nil.
+// The lines are safe to draw, and not yet cut to the width.
+func (m Model) noteLines(t todo.Task) []string {
+	if m.noteID == 0 || t.ID != m.noteID || t.Note == "" {
+		return nil
+	}
+	lines := strings.Split(t.Note, "\n")
+	for i, l := range lines {
+		lines[i] = noteIndent + todo.Safe(l)
+	}
+	return lines
+}
+
+// closeStaleNote closes the open note when its task is gone or has no note.
+func (m *Model) closeStaleNote() {
+	if m.noteID == 0 {
+		return
+	}
+	for _, t := range m.list.Tasks() {
+		if t.ID == m.noteID && t.Note != "" {
+			return
+		}
+	}
+	m.noteID = 0
+}
+
+// toggleNote shows the note of the task under the cursor, or hides it when
+// it is shown. A task without a note is told on the message line.
+func (m *Model) toggleNote() {
+	t := m.list.Tasks()[m.cursor]
+	switch {
+	case m.noteID == t.ID:
+		m.noteID = 0
+	case t.Note == "":
+		m.message = fmt.Sprintf("task %d has no note", t.ID)
+	default:
+		m.noteID = t.ID
+	}
+}
+
+// window returns the end of the window of tasks that starts at top: the tasks
+// top..end-1 are shown, with their open note, in rows lines. The markers take
+// a line each, but only when there are at least three lines; with less, the
+// window has no markers. The first task is always in the window (when there is
+// a line at all); its note is cut if it does not fit.
+func (m Model) window(top, rows int) int {
+	tasks := m.list.Tasks()
+	fill := func(budget int) int {
+		end, used := top, 0
+		for end < len(tasks) {
+			c := 1 + len(m.noteLines(tasks[end]))
+			if used+c > budget && end > top {
+				break
+			}
+			if used+c > budget && budget < 1 {
+				break
+			}
+			used += c
+			end++
+		}
+		return end
+	}
 	if rows < 3 {
-		return rows
+		return fill(rows)
 	}
-	w := rows
+	budget := rows
 	if top > 0 {
-		w--
+		budget--
 	}
-	if top+w < n { // a task is below: the marker takes a line
-		w--
+	end := fill(budget)
+	if end < len(tasks) { // a task is below: the marker takes a line
+		end = fill(budget - 1)
 	}
-	return w
+	return end
 }
 
 // scroll moves the window of tasks as little as needed, so that the cursor
 // is in it and no line is left empty while tasks are hidden above.
 func (m *Model) scroll() {
 	n, rows := len(m.list.Tasks()), m.rows()
-	if rows < 0 || n <= rows {
+	if rows < 0 || n == 0 {
 		m.top = 0
 		return
 	}
 	m.top = min(max(m.top, 0), n-1)
-	for m.top > 0 && m.top+span(m.top, n, rows) > n {
+	for m.top > 0 && m.window(m.top-1, rows) == n {
 		m.top--
 	}
 	if m.cursor < m.top {
 		m.top = m.cursor
 	}
-	for m.top < m.cursor && m.cursor >= m.top+span(m.top, n, rows) {
+	for m.top < m.cursor && m.cursor >= m.window(m.top, rows) {
 		m.top++
 	}
 }
@@ -425,9 +496,9 @@ func (m Model) render() string {
 	tasks := m.list.Tasks()
 	rows := m.rows()
 	start, end := 0, len(tasks)
-	if rows >= 0 && len(tasks) > rows {
+	if rows >= 0 {
 		start = m.top
-		end = min(start+span(start, len(tasks), rows), len(tasks))
+		end = m.window(start, rows)
 	}
 	if rows < 0 || rows > 0 {
 		if len(tasks) == 0 {
@@ -446,6 +517,18 @@ func (m Model) render() string {
 				box = "[x]"
 			}
 			lines = append(lines, m.fit(fmt.Sprintf("%s %d  %s %s", marker, t.ID, box, todo.Safe(t.Text))))
+			note := m.noteLines(t)
+			if rows >= 0 {
+				// Only the first task of the window can have its note cut.
+				room := rows - len(lines)
+				if rows >= 3 && end < len(tasks) {
+					room--
+				}
+				note = note[:min(len(note), max(room, 0))]
+			}
+			for _, l := range note {
+				lines = append(lines, m.fit(l))
+			}
 		}
 		if end < len(tasks) && rows >= 3 {
 			lines = append(lines, m.fit(fmt.Sprintf("↓ %d more", len(tasks)-end)))

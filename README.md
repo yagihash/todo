@@ -126,7 +126,8 @@ The IDs are read by running `todo` itself, so `todo` must be found in `PATH`.
 
 - `j` or down, `k` or up: move the cursor.
 - `K`, `J`: move the task under the cursor one place up or down and save; the cursor goes with it. Nothing happens at the first or last place.
-- space or enter: toggle the done state of the task under the cursor.
+- space: toggle the done state of the task under the cursor.
+- enter: show or hide the note of the task under the cursor, indented below its row. One note is open at a time; a task without a note says so on the message line. Notes are edited on the command line, not here.
 - `a`: add a task. Type the text, then enter to add it or esc to cancel.
 - `e`: edit the task under the cursor. The text is put in the input line; change it, then enter to save or esc to cancel.
 - `d`: remove the task under the cursor. The screen asks `remove 3 "text"? y to confirm`; `y` removes it, any other key cancels.
