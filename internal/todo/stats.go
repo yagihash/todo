@@ -40,7 +40,7 @@ func (l *List) Stats(now time.Time) Stats {
 			s.Open++
 			// err is set only for a year outside 0 to 9999; no date is
 			// overdue then.
-			if err == nil && !t.Due.IsZero() && t.Due.Compare(today) < 0 {
+			if err == nil && t.Overdue(today) {
 				s.Overdue++
 			}
 		}

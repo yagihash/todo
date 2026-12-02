@@ -70,6 +70,27 @@ func cmpInt(a, b int) int {
 // out of the file by omitzero before this is called.
 func (d Date) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
 
+// UnmarshalText reads "YYYY-MM-DD", or "" for no date. Anything else is an
+// error wrapping ErrInvalidDue.
+func (d *Date) UnmarshalText(text []byte) error {
+	if len(text) == 0 {
+		*d = Date{}
+		return nil
+	}
+	date, err := parseISO(string(text))
+	if err != nil {
+		return err
+	}
+	*d = date
+	return nil
+}
+
+// Overdue reports whether t is open and due before today. A task due today, a
+// done task and a task without a due date are not overdue.
+func (t Task) Overdue(today Date) bool {
+	return !t.Done && !t.Due.IsZero() && t.Due.Compare(today) < 0
+}
+
 // parseISO reads exactly YYYY-MM-DD, a day that exists.
 func parseISO(s string) (Date, error) {
 	t, err := time.Parse(time.DateOnly, s)
@@ -102,7 +123,8 @@ var weekdays = map[string]time.Weekday{
 //	YYYY-MM-DD  that day (2026-02-30 is an error, as is a year after 9999)
 //	today       the day of now
 //	tomorrow    the day after today
-//	+Nd         N days after today, N from 0 to 3650 (+0d is today)
+//	+Nd         N days after today, N from 0 to 3650 (+0d is today), with no
+//	            leading zeros (+01d is an error)
 //	mon … sun   the next such day after today, never today: on a Monday,
 //	            mon is 7 days away
 //
@@ -128,7 +150,7 @@ func ParseDue(s string, now time.Time) (Date, error) {
 	if len(s) >= 3 && s[0] == '+' && s[len(s)-1] == 'd' {
 		digits := s[1 : len(s)-1]
 		n, err := strconv.Atoi(digits)
-		if allDigits(digits) && len(digits) <= 4 && err == nil && n <= maxDueDays {
+		if allDigits(digits) && len(digits) <= 4 && (len(digits) == 1 || digits[0] != '0') && err == nil && n <= maxDueDays {
 			return dateOf(y, m, d+n)
 		}
 		return Date{}, fmt.Errorf("due date %q: +Nd takes N from 0 to %d: %w", s, maxDueDays, ErrInvalidDue)

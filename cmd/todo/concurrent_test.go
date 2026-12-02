@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -205,7 +206,9 @@ func TestConcurrentMoveAndAdd(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := map[int]bool{}
+	var order []int
 	for _, task := range l.Tasks() {
+		order = append(order, task.ID)
 		if seen[task.ID] {
 			t.Errorf("duplicate ID %d", task.ID)
 		}
@@ -213,6 +216,16 @@ func TestConcurrentMoveAndAdd(t *testing.T) {
 	}
 	if len(seen) != 5+n/2 {
 		t.Fatalf("got %d tasks, want %d", len(seen), 5+n/2)
+	}
+	// Every move takes the first task to place 3, so the first three tasks
+	// are rotated n/2 times, whatever the order of the moves and the adds; each
+	// add appends the next ID.
+	want := []int{2, 3, 1, 4, 5}
+	for id := 6; id < 6+n/2; id++ {
+		want = append(want, id)
+	}
+	if !slices.Equal(order, want) {
+		t.Errorf("order = %v, want %v", order, want)
 	}
 	out, err := asTodo(t, path, "list", "--no-summary").Output()
 	if err != nil || strings.Count(string(out), "\n") != 5+n/2 {

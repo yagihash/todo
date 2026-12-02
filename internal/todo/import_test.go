@@ -98,12 +98,9 @@ func TestImportBad(t *testing.T) {
 		{"json bad priority", "json", "[{\"text\":\"a\",\"priority\":\"urgent\"}]", 1},
 		{"json long text", "json", "[\n{\"text\":\"" + long + "\"}]", 2},
 		{"md bad line", "md", "- [ ] a\nnope\n", 2},
-		{"md bad tag", "md", "- [ ] a\n- [ ] b #Bad_Tag\n", 2},
-		{"md bad date", "md", "- [ ] a\n\n- [ ] b (due 2026-13-01)\n", 3},
+		{"md too many tags", "md", "- [ ] a\n- [ ] b #a #b #c #d #e #f #g #h #i #j #k #l #m #n #o #p #q #r #s #t #u #v #w #x #y #z\n", 2},
 		{"md empty", "md", "- [ ] a\n- [ ]  \n", 2},
 		{"todotxt long", "todotxt", "a\nb\n" + long + "\n", 3},
-		{"todotxt bad date", "todotxt", "a due:tomorrow\n", 1},
-		{"todotxt bad tag", "todotxt", "a\n+x\nb +UP\n", 3},
 		{"invalid utf8", "todotxt", "a\nb\xff\n", 2},
 	}
 	for _, c := range cases {
@@ -189,5 +186,43 @@ func TestImportTodoTxtForms(t *testing.T) {
 		ts[0].Due.String() != "2026-03-04" || !reflect.DeepEqual(ts[0].Tags, []string{"a", "b"}) ||
 		ts[1].Priority != "" || ts[2].Text != "fix C#" || ts[2].Priority != PriorityHigh {
 		t.Errorf("%+v", ts)
+	}
+}
+
+func TestImportInvalidTrailersStayInText(t *testing.T) {
+	cases := []struct {
+		format, in, text string
+		tags             []string
+		due              string
+	}{
+		{"md", "- [ ] call #Bob\n", "call #Bob", nil, ""},
+		{"md", "- [ ] pay (due soon)\n", "pay (due soon)", nil, ""},
+		{"md", "- [ ] pay #a (due 2026-13-45)\n", "pay #a (due 2026-13-45)", nil, ""},
+		{"md", "- [ ] pay #a (due 2026-03-04)\n", "pay", []string{"a"}, "2026-03-04"},
+		{"md", "- [ ] pay (due 2026-03-04) #a\n", "pay", []string{"a"}, "2026-03-04"},
+		{"todotxt", "buy +Foo\n", "buy +Foo", nil, ""},
+		{"todotxt", "buy due:xyz\n", "buy due:xyz", nil, ""},
+		{"todotxt", "buy +a due:2026-03-04\n", "buy", []string{"a"}, "2026-03-04"},
+		{"todotxt", "buy due:2026-03-04 +a\n", "buy", []string{"a"}, "2026-03-04"},
+	}
+	for _, c := range cases {
+		l := &List{}
+		if _, _, err := Import(strings.NewReader(c.in), l, c.format); err != nil {
+			t.Errorf("%s %q: %v", c.format, c.in, err)
+			continue
+		}
+		got := l.Tasks()[0]
+		if got.Text != c.text || !reflect.DeepEqual(got.Tags, c.tags) || got.Due.String() != c.due {
+			t.Errorf("%s %q: got text %q tags %v due %q", c.format, c.in, got.Text, got.Tags, got.Due)
+		}
+	}
+}
+
+func TestImportEmptyCSV(t *testing.T) {
+	for _, in := range []string{"", "\n"} {
+		_, _, err := Import(strings.NewReader(in), &List{}, "csv")
+		if !errors.Is(err, ErrInvalidImport) {
+			t.Errorf("%q: err %v, want ErrInvalidImport", in, err)
+		}
 	}
 }

@@ -239,6 +239,9 @@ func parseCSV(data []byte) ([]Task, error) {
 	for first := true; ; first = false {
 		rec, err := cr.Read()
 		if err == io.EOF {
+			if first {
+				return nil, fmt.Errorf("line 1: no header: %w", ErrInvalidImport)
+			}
 			break
 		}
 		if err != nil {
@@ -317,15 +320,23 @@ func popWord(s, prefix string) (rest, word string, ok bool) {
 // trailers reads the trailing " #tag" or " +tag" words (marker) and an
 // optional due part off the end of s. due reports the due word as written by
 // Export, or "" for none.
+//
+// A trailing word that looks like a tag or due marker but is not valid
+// ("#Bob", "+Foo", "due:xyz") ends the reading and stays in the text. The due
+// part may come before or after the tags.
 func trailers(s, marker string, due func(string) (string, string, bool)) (text string, tags []string, dueStr string) {
 	text = s
 	for {
-		if r, d, ok := due(text); ok && dueStr == "" && len(tags) == 0 {
-			text, dueStr = r, d
-			continue
+		if dueStr == "" {
+			if r, d, ok := due(text); ok {
+				if _, err := parseISO(d); err == nil {
+					text, dueStr = r, d
+					continue
+				}
+			}
 		}
 		r, w, ok := popWord(text, marker)
-		if !ok {
+		if !ok || checkTag(w, w) != nil {
 			break
 		}
 		text = r

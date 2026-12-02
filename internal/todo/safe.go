@@ -33,7 +33,7 @@ func joinsEmoji(prev, next rune) bool {
 func unsafeAt(rs []rune, i int) bool {
 	r := rs[i]
 	switch {
-	case IsControl(r):
+	case IsControl(r), r == 0x2028, r == 0x2029:
 		return true
 	case r == 0x200D && i > 0 && i+1 < len(rs) && joinsEmoji(rs[i-1], rs[i+1]):
 		return false
@@ -41,7 +41,8 @@ func unsafeAt(rs []rune, i int) bool {
 	return isInvisible(r)
 }
 
-// Safe returns s with each control character and each invisible format
+// Safe returns s with each control character, U+2028 and U+2029 (line and
+// paragraph separators) and each invisible format
 // character (category Cf, U+034F and the tag block) replaced by U+FFFD, so
 // that nothing printed can
 // act on the terminal or change how a line looks. A zero width joiner that

@@ -198,7 +198,13 @@ func TestBashCompletion(t *testing.T) {
 		{"todo tag 1 ", ""},
 		{"todo move ", "1 2 3"},
 		{"todo move 1 ", ""},
-		{"todo add ", ""},
+		{"todo due ", "1 2 3"},
+		// The flag is offered after the ID. At the first argument "todo due --"
+		// offers nothing: the IDs replace the flags there (see the pull request).
+		{"todo due 1 ", "--clear"},
+		{"todo due 1 --", "--clear"},
+		{"todo due 1 --c", "--clear"},
+		{"todo due 1 x", ""},
 	}
 	path := writeList(t, "one", "two: with colon", "three")
 	runCmd(t, path, "add", "four")

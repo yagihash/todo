@@ -439,13 +439,22 @@ func TestMoveErrors(t *testing.T) {
 
 func TestOrderKeptAfterMove(t *testing.T) {
 	l := fiveTasks(t)
-	l.Move(5, 1) // 5 1 2 3 4
-	l.Done(3)
+	if _, err := l.Move(5, 1); err != nil { // 5 1 2 3 4
+		t.Fatal(err)
+	}
+	if err := l.Done(3); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := l.Edit(1, "x"); err != nil {
 		t.Fatal(err)
 	}
-	l.Remove(2)
-	task, _ := l.Add("f")
+	if _, err := l.Remove(2); err != nil {
+		t.Fatal(err)
+	}
+	task, err := l.Add("f")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if task.ID != 6 {
 		t.Errorf("ID = %d, want 6", task.ID)
 	}

@@ -59,9 +59,10 @@ func TestSetPriorityUnknownID(t *testing.T) {
 	if l.Tasks()[0].Priority != "" {
 		t.Error("the list changed")
 	}
-	// An unknown ID wins over an invalid value only in that both are errors.
-	if _, err := l.SetPriority(2, "urgent"); err == nil {
-		t.Error("no error")
+	// An unknown ID together with an invalid value is an error too, and the
+	// unknown ID is the one reported.
+	if _, err := l.SetPriority(2, "urgent"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetPriority(2, urgent) err = %v, want ErrNotFound", err)
 	}
 }
 
@@ -137,7 +138,9 @@ func TestLoadPriority(t *testing.T) {
 	for _, p := range []string{`"HIGH"`, `"urgent"`, `" high"`, `5`} {
 		t.Run("invalid "+p, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "todos.json")
-			os.WriteFile(path, []byte(file(p)), 0o600)
+			if err := os.WriteFile(path, []byte(file(p)), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			_, err := Load(path)
 			if err == nil {
 				t.Fatal("no error")
@@ -152,7 +155,9 @@ func TestLoadPriority(t *testing.T) {
 	}
 	t.Run("explicit normal loads as normal", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "todos.json")
-		os.WriteFile(path, []byte(file(`"normal"`)), 0o600)
+		if err := os.WriteFile(path, []byte(file(`"normal"`)), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		l, err := Load(path)
 		if err != nil {
 			t.Fatal(err)
