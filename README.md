@@ -63,6 +63,16 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
       "done": true,
       ...
   ```
+- `todo backup` copies the save file to `<file>.YYYYMMDD-HHMMSS.bak` (local time) in the same directory, prints the path on one line and exits with 0. At most 10 backups are kept: the oldest are removed. A missing save file, or a second backup in the same second, prints one line on standard error and exits with 1. `todo backup --list` prints the backups, newest first, one per line with the date and the path (nothing when there are none).
+- `todo restore-backup FILE` replaces the save file with the backup FILE and exits with 0. A missing or invalid FILE prints one line on standard error and exits with 1 (the save file is not changed); a missing or an extra argument exits with 2. Example:
+
+  ```console
+  $ todo backup
+  /home/me/.local/share/todo/todos.json.20260102-150405.bak
+  $ todo backup --list
+  2026-01-02 15:04:05  /home/me/.local/share/todo/todos.json.20260102-150405.bak
+  $ todo restore-backup /home/me/.local/share/todo/todos.json.20260102-150405.bak
+  ```
 - `todo tui` opens a terminal UI to browse, add, edit and remove tasks.
 - `todo help` prints the usage on standard output and exits with 0; `todo help COMMAND` prints the synopsis, the description and the flags of one command. An unknown command or more than one argument prints one line on standard error and exits with 2.
 - `todo version` prints `todo VERSION` on one line and exits with 0; any argument prints one line on standard error and exits with 2. The version is, in this order: the value set at build time, the module version when installed with `go install github.com/yagihash/todo/cmd/todo@vX`, or `dev`. Packagers set it with `go build -ldflags "-X main.version=v1.2.3" -o todo ./cmd/todo`.
