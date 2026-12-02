@@ -27,7 +27,7 @@ var runTUI = func(l *todo.List, path string) error {
 	return err
 }
 
-// now is the clock of due. Tests replace it so that no test depends on the
+// now is the clock of due and trash. Tests replace it so that no test depends on the
 // real time.
 var now = time.Now
 
@@ -63,6 +63,12 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return done(args[1:], stdout, stderr, path)
 	case "remove":
 		return remove(args[1:], stdout, stderr, path)
+	case "trash":
+		return trash(args[1:], stdout, stderr, path)
+	case "restore":
+		return restore(args[1:], stdout, stderr, path)
+	case "purge":
+		return purge(args[1:], stdout, stderr, path)
 	case "edit":
 		return edit(args[1:], stdout, stderr, path)
 	case "move":
@@ -493,6 +499,79 @@ func remove(args []string, stdout, stderr io.Writer, path string) int {
 	return 0
 }
 
+// usageFail prints the error and the usage and returns 2.
+func usageFail(stderr io.Writer, msg string) int {
+	fmt.Fprintln(stderr, "todo:", todo.Safe(msg))
+	fmt.Fprint(stderr, usage)
+	return 2
+}
+
+// trash lists the removed tasks, oldest removal first, with the local date of
+// the removal. An empty trash prints nothing. Arguments are a usage error.
+func trash(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) > 0 {
+		return usageFail(stderr, fmt.Sprintf("trash: unexpected argument %q", args[0]))
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	tr := l.Trash()
+	tasks := make([]todo.Task, len(tr))
+	for i, t := range tr {
+		tasks[i] = t.Task
+	}
+	w := idWidth(tasks)
+	loc := now().Location()
+	for _, t := range tr {
+		fmt.Fprintf(stdout, "%*d  %s  %s\n", w, t.ID, t.RemovedAt.In(loc).Format("2006-01-02"), todo.Safe(t.Text))
+	}
+	return 0
+}
+
+// restore puts a trashed task back and prints it like add. A missing or
+// non-numeric ID is a usage error; an unknown ID is an error (exit 1).
+func restore(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) != 1 {
+		return usageFail(stderr, "restore: expected exactly one ID")
+	}
+	id, err := strconv.Atoi(args[0])
+	if err != nil {
+		return usageFail(stderr, fmt.Sprintf("restore: invalid ID %q", args[0]))
+	}
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		t, err = l.Restore(id)
+		return err
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, format(t))
+	return 0
+}
+
+// purge empties the trash and prints how many tasks it dropped.
+func purge(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) > 0 {
+		return usageFail(stderr, fmt.Sprintf("purge: unexpected argument %q", args[0]))
+	}
+	n := 0
+	err := todo.Update(path, func(l *todo.List) error {
+		n = l.Purge()
+		return nil
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	word := "tasks"
+	if n == 1 {
+		word = "task"
+	}
+	fmt.Fprintf(stdout, "purged %d %s\n", n, word)
+	return 0
+}
+
 func edit(args []string, stdout, stderr io.Writer, path string) int {
 	if len(args) < 2 {
 		return fail(stderr, fmt.Errorf("edit: expected an ID and the new text"))
@@ -652,7 +731,14 @@ func ids(args []string, stdout io.Writer, path string) int {
 	if err != nil {
 		return 0
 	}
-	for _, t := range l.Tasks() {
+	tasks := l.Tasks()
+	if len(args) == 1 && args[0] == idsTrash {
+		tasks = nil
+		for _, t := range l.Trash() {
+			tasks = append(tasks, t.Task)
+		}
+	}
+	for _, t := range tasks {
 		fmt.Fprintf(stdout, "%d\t%s\n", t.ID, oneLine(t.Text))
 	}
 	return 0
