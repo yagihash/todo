@@ -155,7 +155,10 @@ The IDs are read by running `todo` itself, so `todo` must be found in `PATH`.
 - `e`: edit the task under the cursor. The text is put in the input line; change it, then enter to save or esc to cancel.
 - `d`: remove the task under the cursor. The screen asks `remove 3 "text"? y to confirm`; `y` removes it, any other key cancels.
 - `/`: search. A line opens at the bottom; as you type, the list shows only the tasks whose text contains every word (the rules of `todo.Matches`: case is ignored, words may come in any order). enter keeps the filter and returns to the normal keys; esc, while typing or in the list while a filter is on, clears it. While a filter is on, the bottom shows the words, space, `e` and `d` act on the task under the cursor in the filtered view, and `K`/`J` are disabled with a message.
+- `?`: show the list of keys in place of the tasks; `?`, esc or `q` closes it (the cursor stays where it was; other keys do nothing, ctrl+c quits).
 - `q` or ctrl+c: quit.
+
+The bottom line shows the keys of the current mode, and in the list ends with `?: keys`.
 
 Each row has a one-cell column for the priority between the done box and the text: `!` for high, `.` for low and a space for normal. The TUI only shows it; it does not change or sort by priority.
 
