@@ -26,8 +26,8 @@ the timed part. Files are in `b.TempDir()`.
 - `BenchmarkAdd` adds one task to a list that has n tasks. The list grows by
   one task per iteration, so the B/op is the amortized growth of the slice.
 - `BenchmarkView` calls `Model.View` on an 80x24 terminal with the cursor on
-  the first task. The cursor is not moved to the middle of the list, because
-  scrolling there takes minutes at 100000 tasks (see below).
+  the first task (`n=…`) and with the cursor in the middle of the list
+  (`n=…/middle`, reached with `G` and `ctrl+u`).
 
 ## Machine
 
@@ -47,18 +47,29 @@ Numbers vary from run to run; these are from one run of the command above.
 | Save | 100000 | 75,745,497 | 98,299,347 | 400,051 |
 | Add | 1000 | 83.94 | 614 | 0 |
 | Add | 100000 | 104.4 | 634 | 0 |
-| View | 1000 | 103,164 | 452,964 | 3,223 |
-| View | 100000 | 7,008,988 | 43,233,660 | 300,226 |
+| View | 1000 | 21,448 | 12,360 | 215 |
+| View | 1000, cursor in the middle | 20,962 | 12,408 | 228 |
+| View | 100000 | 20,754 | 12,353 | 215 |
+| View | 100000, cursor in the middle | 21,657 | 12,880 | 228 |
+
+The View rows are from a second run, after `View` and `scroll` were changed to
+build only the rows on the screen (the model keeps one copy of the tasks, which
+`todo.List.Tasks` makes, until the list or the filter changes). Before that
+change, View at 1000 tasks took 103,164 ns/op (452,964 B/op, 3,223 allocs/op)
+and at 100000 tasks 7,008,988 ns/op (43,233,660 B/op, 300,226 allocs/op).
+The other rows are from the first run.
 
 ## Findings
 
 - **100000 tasks load within 1 second: yes.** `Load` takes about 0.11 s.
-- **`View` cost grows with the number of tasks: yes.** The screen shows about
-  20 rows either way, but `View` takes about 0.1 ms at 1000 tasks and about
-  7 ms at 100000 tasks, and allocates 43 MB per call at 100000 (about 100x
-  the time and the bytes for 100x the tasks, so linear).
-- Moving the cursor far down a 100000-task list is slow for the same reason:
-  setting up a cursor at the middle through `scroll` took minutes.
+- **`View` cost grows with the number of tasks: no longer.** It was about
+  100x the time and bytes for 100x the tasks. Now it takes about 21 µs and
+  12 KB at 1000 and at 100000 tasks, with the cursor at the top or in the
+  middle.
+- Moving the cursor far down a 100000-task list used to take minutes through
+  `scroll`; now `G` and `ctrl+u` steps to the middle take a fraction of a
+  second (`TestLargeListMiddle`). Each key still copies the list once when it
+  changes the list or the filter (one `Tasks()` call, about 7 ms at 100000).
 - `Add` is cheap and does not depend on n in a meaningful way.
 - `Save` at 100000 tasks takes about 0.08 s; at 1000 tasks it is dominated by
   the fsync, not by the size.

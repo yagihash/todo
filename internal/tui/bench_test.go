@@ -13,28 +13,51 @@ import (
 )
 
 // BenchmarkView measures View on an 80x24 terminal for lists of n tasks, with
-// the cursor on the first task. (Scrolling to the middle of a 100000-task list
-// takes minutes with the current code, so the benchmark does not set that up.)
+// the cursor on the first task ("top") and in the middle of the list
+// ("middle").
 func BenchmarkView(b *testing.B) {
 	for _, n := range []int{1000, 100000} {
-		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
-			l, err := todo.Load(benchFile(b, n))
-			if err != nil {
-				b.Fatal(err)
+		for _, where := range []string{"top", "middle"} {
+			name := fmt.Sprintf("n=%d", n)
+			if where == "middle" {
+				name += "/middle"
 			}
-			m := New(l, filepath.Join(b.TempDir(), "todo.json"))
-			next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-			m = next.(Model)
-			if got := m.View().Content; got == "" {
-				b.Fatal("empty view")
-			}
-			b.ReportAllocs()
-			b.ResetTimer()
-			for b.Loop() {
-				_ = m.View()
-			}
-		})
+			b.Run(name, func(b *testing.B) {
+				l, err := todo.Load(benchFile(b, n))
+				if err != nil {
+					b.Fatal(err)
+				}
+				m := New(l, filepath.Join(b.TempDir(), "todo.json"))
+				next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+				m = next.(Model)
+				if where == "middle" {
+					m = moveToMiddle(b, m, n)
+				}
+				if got := m.View().Content; got == "" {
+					b.Fatal("empty view")
+				}
+				b.ReportAllocs()
+				b.ResetTimer()
+				for b.Loop() {
+					_ = m.View()
+				}
+			})
+		}
 	}
+}
+
+// moveToMiddle puts the cursor on the middle task of n with G and ctrl+u.
+func moveToMiddle(tb testing.TB, m Model, n int) Model {
+	tb.Helper()
+	send := func(k tea.KeyPressMsg) {
+		next, _ := m.Update(k)
+		m = next.(Model)
+	}
+	send(tea.KeyPressMsg{Code: 'G', Text: "G"})
+	for m.cursor > n/2 {
+		send(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	}
+	return m
 }
 
 // benchFile writes a file of n tasks that look like real use (tags, a

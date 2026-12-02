@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -58,6 +59,41 @@ type Model struct {
 	top     int    // index of the first task shown, when the list is scrolled
 	noteID  int    // the task whose note is shown below its row; 0 when none
 	filter  string // the words kept by enter in the search line; "" when no filter is on
+	cache   *taskCache
+}
+
+// taskCache keeps the copy of the tasks that todo.List.Tasks makes, and the
+// ones that match the filter, so that a key or a View does not copy the whole
+// list again. It is shared by the copies of a Model and is refilled when the
+// list (the pointer) or the words of the filter are not the ones it was made
+// for. The slices are shared: do not change them.
+type taskCache struct {
+	mu       sync.Mutex
+	list     *todo.List
+	all      []todo.Task
+	haveAll  bool
+	wordsKey string
+	shown    []todo.Task
+	haveShow bool
+}
+
+// allTasks returns all the tasks of the list, whatever the filter.
+func (m Model) allTasks() []todo.Task {
+	c := m.cache
+	if c == nil {
+		return m.list.Tasks()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fillAll(m.list)
+}
+
+// fillAll returns the cached tasks of l; the caller holds c.mu.
+func (c *taskCache) fillAll(l *todo.List) []todo.Task {
+	if !c.haveAll || c.list != l {
+		c.list, c.all, c.haveAll, c.haveShow = l, l.Tasks(), true, false
+	}
+	return c.all
 }
 
 // modeKind says what the keys do.
@@ -97,10 +133,28 @@ func (m Model) words() []string {
 // tasks returns the tasks shown: all of them, or the ones that match the
 // filter. The cursor is an index into this slice.
 func (m Model) tasks() []todo.Task {
-	if w := m.words(); len(w) > 0 {
+	w := m.words()
+	c := m.cache
+	if len(w) == 0 {
+		return m.allTasks()
+	}
+	if c == nil {
 		return m.list.Find(w...)
 	}
-	return m.list.Tasks()
+	key := strings.Join(w, "\x00")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	all := c.fillAll(m.list)
+	if !c.haveShow || c.wordsKey != key {
+		var found []todo.Task
+		for _, t := range all {
+			if todo.Matches(t, w...) {
+				found = append(found, t)
+			}
+		}
+		c.shown, c.wordsKey, c.haveShow = found, key, true
+	}
+	return c.shown
 }
 
 // cursorID returns the ID of the task under the cursor, or 0 when none is shown.
@@ -126,7 +180,7 @@ var _ tea.Model = Model{}
 
 // New returns a Model for the list, which is saved to path after each change.
 func New(list *todo.List, path string) Model {
-	return Model{list: list, path: path}
+	return Model{list: list, path: path, cache: &taskCache{}}
 }
 
 // Init implements tea.Model. It starts no command.
@@ -539,7 +593,7 @@ func (m *Model) closeStaleNote() {
 	if m.noteID == 0 {
 		return
 	}
-	for _, t := range m.list.Tasks() {
+	for _, t := range m.allTasks() {
 		if t.ID == m.noteID && t.Note != "" {
 			return
 		}
@@ -695,7 +749,7 @@ func (m Model) render() string {
 		tail = append(tail, m.fit(pr+todo.Safe(string(m.mode.input))))
 	}
 	if w := m.words(); len(w) > 0 && !m.typing() {
-		tail = append(tail, m.fit(fmt.Sprintf("filter: %s (%d of %d tasks)  esc: clear", todo.Safe(strings.Join(w, " ")), len(tasks), len(m.list.Tasks()))))
+		tail = append(tail, m.fit(fmt.Sprintf("filter: %s (%d of %d tasks)  esc: clear", todo.Safe(strings.Join(w, " ")), len(tasks), len(m.allTasks()))))
 	}
 	tail = append(tail, m.fit(todo.Safe(m.message)))
 	if m.typing() {
