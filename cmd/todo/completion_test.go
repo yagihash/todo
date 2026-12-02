@@ -169,7 +169,7 @@ func TestBashCompletion(t *testing.T) {
 		{"todo ", "add list done remove edit move tag untag note show prio due tui completion"},
 		{"todo l", "list"},
 		{"todo a", "add"},
-		{"todo list --", "--open --done --tag --prio --sort --no-summary"},
+		{"todo list --", "--open --done --tag --prio --sort --overdue --due-before --no-summary"},
 		{"todo list --n", "--no-summary"},
 		{"todo completion ", "bash zsh fish"},
 		{"todo completion z", "zsh"},

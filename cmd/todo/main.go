@@ -98,19 +98,36 @@ func formatWidth(t todo.Task, width int) string {
 	return fmt.Sprintf("%*d  [%s] %s", width, t.ID, mark, todo.Safe(t.Text))
 }
 
-// formatListLine formats a task for list: formatWidth followed by its tags as
+// formatListLine formats a task for list: formatWidth followed by its due date
+// (when today is not nil) and its tags as
 // " #a #b". The second space between the ID and the checkbox is the priority
 // mark: "!" for high, "." for low, a space for normal.
-func formatListLine(t todo.Task, width int) string {
+func formatListLine(t todo.Task, width int, today *todo.Date) string {
 	s := formatWidth(t, width)
 	if m := prioMark(t.Priority); m != " " {
 		i := strings.Index(s, "  [")
 		s = s[:i+1] + m + s[i+2:]
 	}
+	if today != nil && !t.Due.IsZero() {
+		s += " (due " + t.Due.String()
+		if overdue(t, *today) {
+			s += " " + overdueMark
+		}
+		s += ")"
+	}
 	for _, tag := range t.Tags {
 		s += " #" + tag
 	}
 	return s
+}
+
+// overdueMark is printed by list after the due date of an overdue task.
+const overdueMark = "OVERDUE"
+
+// overdue reports whether t is open and due before today. A task due today,
+// a done task and a task without a due date are not overdue.
+func overdue(t todo.Task, today todo.Date) bool {
+	return !t.Done && !t.Due.IsZero() && t.Due.Compare(today) < 0
 }
 
 // prioMark returns the mark of list for a priority.
@@ -168,7 +185,9 @@ func add(args []string, stdout, stderr io.Writer, path string) int {
 }
 
 func list(args []string, stdout, stderr io.Writer, path string) int {
-	var open, doneOnly, noSummary bool
+	var open, doneOnly, noSummary, overdueOnly bool
+	var dueBefore string
+	var haveDueBefore bool
 	var tags []string
 	var prioFilter string
 	var sortPrio bool
@@ -209,6 +228,16 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 			doneOnly = true
 		case a == "--no-summary":
 			noSummary = true
+		case a == "--overdue":
+			overdueOnly = true
+		case a == "--due-before":
+			if i+1 >= len(args) {
+				return usageErr(fmt.Errorf("list: --due-before needs a value"))
+			}
+			i++
+			dueBefore, haveDueBefore = args[i], true
+		case strings.HasPrefix(a, "--due-before="):
+			dueBefore, haveDueBefore = strings.TrimPrefix(a, "--due-before="), true
 		case a == "--tag":
 			if i+1 >= len(args) {
 				return usageErr(fmt.Errorf("list: --tag needs a value"))
@@ -243,11 +272,35 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 	if open && doneOnly {
 		return fail(stderr, fmt.Errorf("list: --open and --done cannot be used together"))
 	}
+	t0 := now()
+	today, err := todo.ParseDue("today", t0)
+	if err != nil {
+		return fail(stderr, fmt.Errorf("list: %w", err))
+	}
+	var before todo.Date
+	if haveDueBefore {
+		if before, err = todo.ParseDue(dueBefore, t0); err != nil {
+			return fail(stderr, fmt.Errorf("list: --due-before: %w", err))
+		}
+	}
 	l, err := todo.Load(path)
 	if err != nil {
 		return fail(stderr, err)
 	}
 	tasks := l.Tasks()
+	if overdueOnly || haveDueBefore {
+		var shown []todo.Task
+		for _, t := range tasks {
+			if overdueOnly && !overdue(t, today) {
+				continue
+			}
+			if haveDueBefore && (t.Due.IsZero() || t.Due.Compare(before) >= 0) {
+				continue
+			}
+			shown = append(shown, t)
+		}
+		tasks = shown
+	}
 	if len(tags) > 0 {
 		var shown []todo.Task
 		for _, t := range tasks {
@@ -280,14 +333,14 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 		}
 		w := idWidth(shown)
 		for _, t := range shown {
-			fmt.Fprintln(stdout, formatListLine(t, w))
+			fmt.Fprintln(stdout, formatListLine(t, w, &today))
 		}
 		return 0
 	}
 	n := 0
 	w := idWidth(tasks)
 	for _, t := range tasks {
-		fmt.Fprintln(stdout, formatListLine(t, w))
+		fmt.Fprintln(stdout, formatListLine(t, w, &today))
 		if t.Done {
 			n++
 		}
@@ -627,7 +680,7 @@ func show(args []string, stdout, stderr io.Writer, path string) int {
 		if t.ID != id {
 			continue
 		}
-		line := formatListLine(t, 0)
+		line := formatListLine(t, 0, nil)
 		if !t.Due.IsZero() {
 			line += " (due " + t.Due.String() + ")"
 		}
