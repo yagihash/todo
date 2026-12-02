@@ -25,13 +25,16 @@ var commands = []command{
 	{name: "add", synopsis: "add TEXT...", desc: []string{"add a task"}},
 	{
 		name:     "list",
-		synopsis: "list [--open|--done] [--tag TAG]... [--no-summary]",
+		synopsis: "list [--open|--done] [--tag TAG]... [--prio P] [--sort prio] [--no-summary]",
 		desc: []string{
 			"list all tasks, only the open ones or only the done ones;",
 			"--tag TAG shows only tasks with the tag (repeat it to require all);",
+			"--prio P shows only tasks of priority high, normal or low;",
+			"--sort prio shows high, then normal, then low;",
+			"a high task is marked ! and a low one . before its checkbox;",
 			"--no-summary leaves out the summary line",
 		},
-		flags: []string{"--open", "--done", "--tag", "--no-summary"},
+		flags: []string{"--open", "--done", "--tag", "--prio", "--sort", "--no-summary"},
 	},
 	{name: "done", ids: true, synopsis: "done ID", desc: []string{"mark a task as done"}},
 	{name: "remove", ids: true, synopsis: "remove ID", desc: []string{"remove a task"}},
@@ -50,6 +53,7 @@ var commands = []command{
 		flags: []string{"--text"},
 	},
 	{name: "show", ids: true, synopsis: "show ID", desc: []string{"show a task with its note"}},
+	{name: "prio", ids: true, synopsis: "prio ID P", desc: []string{"set the priority of a task to high, normal or low"}},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "completion", synopsis: "completion SHELL", desc: []string{"print the completion script of bash, zsh or fish"}, args: shells},
 	{

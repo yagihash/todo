@@ -572,6 +572,96 @@ func TestTagErrors(t *testing.T) {
 	}
 }
 
+func TestPrio(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "a")
+	if code, out, errs := runCmd(t, path, "prio", "1", "high"); code != 0 || out != "1  [ ] a\n" || errs != "" {
+		t.Fatalf("prio: code=%d out=%q err=%q", code, out, errs)
+	}
+	if code, out, _ := runCmd(t, path, "list", "--no-summary"); code != 0 || out != "1 ![ ] a\n" {
+		t.Fatalf("list: code=%d out=%q", code, out)
+	}
+	if code, _, _ := runCmd(t, path, "prio", "1", "normal"); code != 0 {
+		t.Fatalf("prio normal: %d", code)
+	}
+	if _, out, _ := runCmd(t, path, "list", "--no-summary"); out != "1  [ ] a\n" {
+		t.Fatalf("list: %q", out)
+	}
+}
+
+func TestPrioErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		code int
+		want string
+	}{
+		{"invalid value", []string{"prio", "1", "urgent"}, 1, "todo: priority \"urgent\": use high, normal or low: invalid priority"},
+		{"unknown ID", []string{"prio", "9", "high"}, 1, "todo: task 9: not found"},
+		{"no args", []string{"prio"}, 2, "todo: prio: expected an ID and high, normal or low"},
+		{"no value", []string{"prio", "1"}, 2, "todo: prio: expected an ID and high, normal or low"},
+		{"bad ID", []string{"prio", "x", "high"}, 2, "todo: prio: invalid ID \"x\""},
+		{"list bad prio", []string{"list", "--prio", "urgent"}, 2, "todo: list: --prio \"urgent\": use high, normal or low"},
+		{"list bad sort", []string{"list", "--sort", "text"}, 2, "todo: list: --sort \"text\": use prio"},
+		{"list sort missing", []string{"list", "--sort"}, 2, "todo: list: --sort needs a value"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "todos.json")
+			runCmd(t, path, "add", "a")
+			runCmd(t, path, "prio", "1", "low")
+			before, _ := os.ReadFile(path)
+			code, out, errs := runCmd(t, path, tt.args...)
+			first, rest, _ := strings.Cut(errs, "\n")
+			if code != tt.code || out != "" || first != tt.want {
+				t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+			}
+			if (tt.code == 2) != strings.HasPrefix(rest, "usage:") || (tt.code == 1 && rest != "") {
+				t.Fatalf("usage printing wrong: %q", errs)
+			}
+			if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+				t.Fatalf("file changed:\n%s\n%s", before, after)
+			}
+		})
+	}
+}
+
+func TestListPrio(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for _, s := range []string{"a", "b", "c", "d", "e", "f"} {
+		runCmd(t, path, "add", s)
+	}
+	for id, p := range map[string]string{"1": "low", "2": "high", "4": "high", "5": "low"} {
+		runCmd(t, path, "prio", id, p)
+	}
+	runCmd(t, path, "done", "2")
+	runCmd(t, path, "done", "5")
+	before, _ := os.ReadFile(path)
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--prio", "high"}, "2 ![x] b\n4 ![ ] d\n2 tasks, 1 done\n"},
+		{[]string{"--prio=low", "--no-summary"}, "1 .[ ] a\n5 .[x] e\n"},
+		{[]string{"--prio", "normal", "--no-summary"}, "3  [ ] c\n6  [ ] f\n"},
+		{[]string{"--sort", "prio", "--no-summary"}, "2 ![x] b\n4 ![ ] d\n3  [ ] c\n6  [ ] f\n1 .[ ] a\n5 .[x] e\n"},
+		{[]string{"--sort", "prio", "--open"}, "4 ![ ] d\n3  [ ] c\n6  [ ] f\n1 .[ ] a\n"},
+		{[]string{"--sort=prio", "--prio", "high", "--done"}, "2 ![x] b\n"},
+	}
+	for _, tt := range tests {
+		code, out, errs := runCmd(t, path, append([]string{"list"}, tt.args...)...)
+		if code != 0 || out != tt.want || errs != "" {
+			t.Errorf("%v: code=%d out=%q err=%q want %q", tt.args, code, out, errs, tt.want)
+		}
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Fatalf("file changed by list")
+	}
+	if _, out, _ := runCmd(t, path, "list", "--no-summary"); out != "1 .[ ] a\n2 ![x] b\n3  [ ] c\n4 ![ ] d\n5 .[x] e\n6  [ ] f\n" {
+		t.Fatalf("saved order changed: %q", out)
+	}
+}
+
 func withStdin(t *testing.T, s string) {
 	t.Helper()
 	old := stdin

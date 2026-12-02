@@ -23,12 +23,15 @@ var propTexts = []string{"", " ", "\t\n", "a", "buy milk", "  padded  ", "日本
 // propPriorities are the values SetPriority is tried with.
 var propPriorities = []string{"high", "normal", "low", "HIGH", "urgent", ""}
 
+// propDues are the values SetDue is tried with; the zero Date clears.
+var propDues = []Date{{}, {2026, 1, 31}, {2028, 2, 29}, {2026, 12, 1}}
+
 // sameTasks reports whether two task lists are equal; a nil and an empty list
 // of tags are the same.
 func sameTasks(a, b []Task) bool {
 	return slices.EqualFunc(a, b, func(x, y Task) bool {
 		return x.ID == y.ID && x.Text == y.Text && x.Done == y.Done &&
-			x.Priority == y.Priority && slices.Equal(x.Tags, y.Tags)
+			x.Priority == y.Priority && x.Note == y.Note && x.Due == y.Due && slices.Equal(x.Tags, y.Tags)
 	})
 }
 
@@ -134,7 +137,7 @@ func propApply(rng *rand.Rand, l *List, model *[]Task, maxGiven *int) (desc stri
 
 	var err error
 	var wantFail bool
-	switch rng.IntN(6) {
+	switch rng.IntN(7) {
 	case 0:
 		desc = fmt.Sprintf("Add(%q)", text)
 		var task Task
@@ -186,6 +189,16 @@ func propApply(rng *rand.Rand, l *List, model *[]Task, maxGiven *int) (desc stri
 				p = ""
 			}
 			(*model)[i].Priority = p
+		}
+	case 5:
+		id := pick()
+		due := propDues[rng.IntN(len(propDues))]
+		desc = fmt.Sprintf("SetDue(%d, %v)", id, due)
+		i := at(id)
+		_, err = l.SetDue(id, due)
+		wantFail = i < 0
+		if !wantFail {
+			(*model)[i].Due = due
 		}
 	default:
 		id := pick()
