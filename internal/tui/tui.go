@@ -4,6 +4,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -44,11 +45,15 @@ var keyList = []string{
 	"d             remove the task",
 	"/             search",
 	"q, ctrl+c     quit",
+	"esc            clear the filter, or close this list",
 	"?             show or close this list",
 }
 
 // Model is the state of the TUI. It implements tea.Model.
 type Model struct {
+	// list is the list on the screen. The cache is keyed by this pointer, so
+	// the list must never be changed in place once a Model has it: to change
+	// the list, put a new *todo.List here (save does this after each write).
 	list    *todo.List
 	path    string
 	cursor  int
@@ -66,7 +71,9 @@ type Model struct {
 // ones that match the filter, so that a key or a View does not copy the whole
 // list again. It is shared by the copies of a Model and is refilled when the
 // list (the pointer) or the words of the filter are not the ones it was made
-// for. The slices are shared: do not change them.
+// for. The slices are shared: do not change them. mu is there because the
+// copies share the cache and Bubble Tea may call View on another goroutine
+// than Update.
 type taskCache struct {
 	mu       sync.Mutex
 	list     *todo.List
@@ -113,7 +120,13 @@ const (
 type mode struct {
 	kind  modeKind
 	id    int    // the task being edited (modeEdit) or asked to be removed (modeConfirmRemove)
-	input []rune // the text typed so far (modeAdd, modeEdit and modeSearch)
+	input []rune // the text typed so far (modeAdd, modeEdit and modeSearch); copied when the mode starts, and on each change (see typed)
+}
+
+// typed returns the input with add put at its end. It copies, so that Model
+// values that share the old input never see the change.
+func (m Model) typed(add []rune) []rune {
+	return append(slices.Clone(m.mode.input), add...)
 }
 
 // typing reports whether keys go to the input line.
@@ -204,7 +217,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.typing() {
 			m.message = ""
 			id := m.cursorID()
-			m.mode.input = append(m.mode.input, dropControls(paste.Content)...)
+			m.mode.input = m.typed(dropControls(paste.Content))
 			if m.mode.kind == modeSearch {
 				m.focus(id)
 			}
@@ -323,7 +336,7 @@ func (m Model) updateRemove(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // droppedMessage is shown when editing starts on a text with control
 // characters, which the input cannot hold.
-const droppedMessage = "this text has control characters; they are dropped if you save the edit"
+const droppedMessage = "this text has control or invisible characters; they are dropped if you save the edit"
 
 // lockedMessage is shown when the lock could not be had in time.
 const lockedMessage = "the file is in use by another process"
@@ -402,9 +415,6 @@ func failMessage(id int, err error) string {
 // the confirmation stays.
 func (m *Model) remove() {
 	id := m.mode.id
-	if m.noteID == id {
-		m.noteID = 0
-	}
 	err := m.apply(id, 0, func(l *todo.List) error {
 		_, err := l.Remove(id)
 		return err
@@ -414,6 +424,9 @@ func (m *Model) remove() {
 			m.mode = mode{}
 		}
 		return
+	}
+	if m.noteID == id {
+		m.noteID = 0
 	}
 	m.mode = mode{}
 }
@@ -429,10 +442,10 @@ func (m Model) updateInput(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.confirm()
 	case "backspace":
 		if len(m.mode.input) > 0 {
-			m.mode.input = m.mode.input[:len(m.mode.input)-1]
+			m.mode.input = slices.Clone(m.mode.input[:len(m.mode.input)-1])
 		}
 	default:
-		m.mode.input = append(m.mode.input, dropControls(key.Text)...)
+		m.mode.input = m.typed(dropControls(key.Text))
 	}
 	return m, nil
 }
@@ -456,10 +469,10 @@ func (m Model) updateSearch(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.mode = mode{}
 	case "backspace":
 		if len(m.mode.input) > 0 {
-			m.mode.input = m.mode.input[:len(m.mode.input)-1]
+			m.mode.input = slices.Clone(m.mode.input[:len(m.mode.input)-1])
 		}
 	default:
-		m.mode.input = append(m.mode.input, dropControls(key.Text)...)
+		m.mode.input = m.typed(dropControls(key.Text))
 	}
 	m.focus(id)
 	return m, nil
@@ -473,10 +486,14 @@ func (m *Model) confirm() {
 	text, id := string(m.mode.input), m.mode.id
 	var err error
 	if m.mode.kind == modeEdit {
-		err = m.apply(id, id, func(l *todo.List) error {
-			_, err := l.Edit(id, text)
+		var edited todo.Task
+		err = m.apply(id, id, func(l *todo.List) (err error) {
+			edited, err = l.Edit(id, text)
 			return err
 		})
+		if err == nil && len(m.words()) > 0 && !todo.Matches(edited, m.words()...) {
+			m.message = fmt.Sprintf("edited task %d; it does not match the filter", id)
+		}
 	} else {
 		var added todo.Task
 		err = m.apply(id, 0, func(l *todo.List) (err error) {
@@ -484,9 +501,10 @@ func (m *Model) confirm() {
 			return err
 		})
 		if err == nil {
-			m.cursor = m.indexOf(added.ID)
 			if len(m.words()) > 0 && !todo.Matches(added, m.words()...) {
 				m.message = fmt.Sprintf("added task %d; it does not match the filter", added.ID)
+			} else {
+				m.cursor = m.indexOf(added.ID)
 			}
 		}
 	}
@@ -551,10 +569,16 @@ func (m Model) View() tea.View {
 // fixedLines is the number of lines that are always there below the tasks:
 // the input line when it is on, the message line and the help line.
 func (m Model) fixedLines() int {
-	if m.typing() || len(m.words()) > 0 {
+	if m.typing() || m.filterLine() {
 		return 3
 	}
 	return 2
+}
+
+// filterLine reports whether the "filter: ..." line is shown: a filter is on,
+// no input line is open and the key overlay is not.
+func (m Model) filterLine() bool {
+	return len(m.words()) > 0 && !m.typing() && m.mode.kind != modeKeys
 }
 
 // rows is the number of lines left for the tasks (and the markers), or -1 when
@@ -693,11 +717,17 @@ func (m Model) render() string {
 		end = m.window(start, rows)
 	}
 	if m.mode.kind == modeKeys {
-		for _, l := range keyList {
-			if rows >= 0 && len(lines) >= rows {
-				break
-			}
+		keys := keyList
+		if rows >= 2 && len(keys) > rows {
+			keys = keys[:rows-1]
+		} else if rows >= 0 && len(keys) > rows {
+			keys = keys[:rows]
+		}
+		for _, l := range keys {
 			lines = append(lines, m.fit(l))
+		}
+		if len(keys) < len(keyList) && rows >= 2 {
+			lines = append(lines, m.fit(fmt.Sprintf("↓ %d more", len(keyList)-len(keys))))
 		}
 	} else if rows < 0 || rows > 0 {
 		if len(tasks) == 0 {
@@ -719,7 +749,7 @@ func (m Model) render() string {
 			if t.Done {
 				box = "[x]"
 			}
-			lines = append(lines, m.fit(fmt.Sprintf("%s %d  %s %s %s", marker, t.ID, box, priorityMark(t), todo.Safe(t.Text))))
+			lines = append(lines, m.fit(m.row(t, marker, box)))
 			note := m.noteLines(t)
 			if rows >= 0 {
 				// Only the first task of the window can have its note cut.
@@ -746,9 +776,9 @@ func (m Model) render() string {
 	}
 	var tail []string
 	if m.typing() {
-		tail = append(tail, m.fit(pr+todo.Safe(string(m.mode.input))))
+		tail = append(tail, m.fitEnd(pr, todo.Safe(string(m.mode.input))))
 	}
-	if w := m.words(); len(w) > 0 && !m.typing() {
+	if w := m.words(); m.filterLine() {
 		tail = append(tail, m.fit(fmt.Sprintf("filter: %s (%d of %d tasks)  esc: clear", todo.Safe(strings.Join(w, " ")), len(tasks), len(m.allTasks()))))
 	}
 	tail = append(tail, m.fit(todo.Safe(m.message)))
@@ -765,6 +795,37 @@ func (m Model) render() string {
 		tail = tail[len(tail)-m.height:] // too small for everything: keep the last lines
 	}
 	return strings.Join(append(lines, tail...), "\n") + "\n"
+}
+
+// row returns the line of task t. When the head of the line (up to the
+// priority mark) does not fit the width, the ID and the box are dropped so
+// that the mark stays visible.
+func (m Model) row(t todo.Task, marker, box string) string {
+	mark := priorityMark(t)
+	head := fmt.Sprintf("%s %d  %s %s", marker, t.ID, box, mark)
+	if m.width > 0 && mark != " " && ansi.StringWidth(head) >= m.width {
+		head = marker + " " + mark
+	}
+	return head + " " + todo.Safe(t.Text)
+}
+
+// fitEnd returns prompt followed by text, cut to the width so that the end of
+// text is the part that shows; the cut start is marked with "…".
+func (m Model) fitEnd(prompt, text string) string {
+	avail := m.width - ansi.StringWidth(prompt)
+	if m.width <= 0 || ansi.StringWidth(text) <= avail {
+		return m.fit(prompt + text)
+	}
+	if avail < 2 {
+		return m.fit(prompt)
+	}
+	// TruncateLeft keeps a wide character that straddles the cut, so cut
+	// one more cell until the line fits.
+	for n := ansi.StringWidth(text) - (avail - 1); ; n++ {
+		if line := prompt + ansi.TruncateLeft(text, n, "…"); ansi.StringWidth(line) <= m.width {
+			return line
+		}
+	}
 }
 
 // priorityMark returns the one-cell mark of the priority of t: "!" for high,

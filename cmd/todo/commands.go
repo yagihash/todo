@@ -17,6 +17,7 @@ type command struct {
 	cmdArg   bool                // the first argument is a command name
 	ids      bool                // the first argument is a task ID, completed from the list
 	idsFrom  string              // "trash" to complete the IDs from the trash instead of the list
+	idArgs   []string            // the words that complete the argument after the ID
 	flagVals map[string][]string // the words that complete the value of a flag
 	files    bool                // the arguments are file names
 	hidden   bool                // a helper for the scripts: not in the usage or the completions
@@ -92,6 +93,18 @@ var commands = []command{
 			"mon to sun (the next such day); --clear removes it",
 		},
 		flags: []string{"--clear"},
+	},
+	{
+		name:     "repeat",
+		ids:      true,
+		synopsis: "repeat ID RULE|--off",
+		desc: []string{
+			"make a task repeat: RULE is daily, weekly, monthly or every Nd (N from 1 to 365),",
+			"as two words or one quoted argument; when it is done, the next one is added;",
+			"--off turns repeating off",
+		},
+		flags:  []string{"--off"},
+		idArgs: []string{"daily", "weekly", "monthly", "every"},
 	},
 	{
 		name:     "stats",
@@ -266,7 +279,7 @@ func words(w []string) string { return strings.Join(w, " ") }
 // body returns the text of the arm of c.
 func arms(b *strings.Builder, body func(c command) string) {
 	for _, c := range commands {
-		if len(c.flags) == 0 && len(argWords(c)) == 0 && !c.ids && !c.files {
+		if len(c.flags) == 0 && len(argWords(c)) == 0 && !c.ids && !c.files && len(c.idArgs) == 0 {
 			continue
 		}
 		b.WriteString("    " + c.name + ")\n" + body(c) + "      ;;\n")
@@ -331,6 +344,12 @@ _todo() {
 		if c.ids {
 			s += `      if [ "$cw" -eq 2 ]; then
         COMPREPLY=($(compgen -W "$("${COMP_WORDS[0]}" "${lst[@]}" ` + idsCommand + idsArg(c) + ` 2>/dev/null | cut -f1)" -- "$cur"))
+      fi
+`
+		}
+		if len(c.idArgs) > 0 {
+			s += `      if [ "$COMP_CWORD" -eq 3 ]; then
+        COMPREPLY=($(compgen -W "` + words(c.idArgs) + `" -- "$cur"))
       fi
 `
 		}
@@ -402,6 +421,9 @@ _todo() {
 		if c.ids {
 			s += "      if (( CURRENT - off == 3 )); then\n        _todo_ids" + idsArg(c) + "\n      fi\n"
 		}
+		if len(c.idArgs) > 0 {
+			s += "      if (( CURRENT == 4 )); then\n        compadd -- " + words(c.idArgs) + "\n      fi\n"
+		}
 		return s
 	})
 	b.WriteString(`  esac
@@ -471,6 +493,9 @@ end
 		}
 		if c.ids {
 			b.WriteString("complete -c todo -n '" + cond + "; and test (count (__todo_tokens)) -eq 1' -a '(__todo_ids" + idsArg(c) + ")'\n")
+		}
+		if len(c.idArgs) > 0 {
+			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 3' -a '" + words(c.idArgs) + "'\n")
 		}
 	}
 	return b.String()

@@ -119,6 +119,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return find(args[1:], stdout, stderr, path)
 	case "due":
 		return due(args[1:], stdout, stderr, path)
+	case "repeat":
+		return repeatCmd(args[1:], stdout, stderr, path)
 	case "stats":
 		return stats(args[1:], stdout, stderr, path)
 	case "export":
@@ -187,7 +189,19 @@ func formatListLine(t todo.Task, width int, today *todo.Date) string {
 	for _, tag := range t.Tags {
 		s += " #" + tag
 	}
+	if today != nil {
+		s += repeatMark(t)
+	}
 	return s
+}
+
+// repeatMark returns the mark of a task with a repeat rule, a space and the
+// rule in brackets as in " [every 3d]", or "" for a task without one.
+func repeatMark(t todo.Task) string {
+	if t.Repeat == "" {
+		return ""
+	}
+	return " [" + todo.Safe(t.Repeat) + "]"
 }
 
 // overdueMark is printed by list after the due date of an overdue task.
@@ -517,14 +531,86 @@ func done(args []string, stdout, stderr io.Writer, path string) int {
 		return fail(stderr, fmt.Errorf("done: invalid ID %q", args[0]))
 	}
 	var t todo.Task
+	var next *todo.Task
 	err = todo.Update(path, func(l *todo.List) (err error) {
-		t, err = l.SetDone(id, true)
-		return err
+		before := len(l.Tasks())
+		if t, err = l.SetDone(id, true); err != nil {
+			return err
+		}
+		// A repeating task adds the next one right after itself.
+		if tasks := l.Tasks(); len(tasks) > before {
+			for i, x := range tasks {
+				if x.ID == id && i+1 < len(tasks) {
+					n := tasks[i+1]
+					next = &n
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return fail(stderr, err)
 	}
 	fmt.Fprintln(stdout, format(t))
+	if next != nil {
+		today, err := todo.ParseDue("today", now())
+		if err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprintln(stdout, "next: "+formatListLine(*next, 0, &today))
+	}
+	return 0
+}
+
+// repeatCmd sets or clears the repeat rule of a task: repeat ID RULE or
+// repeat ID --off. RULE is one argument ("every 3d") or several that are
+// joined with a space (every 3d). A missing ID or rule, an ID that is not a
+// number, both a rule and --off or an unknown flag is a usage error (exit 2).
+// An invalid rule or an unknown ID exits with 1 and leaves the file as it was.
+func repeatCmd(args []string, stdout, stderr io.Writer, path string) int {
+	var pos []string
+	off := false
+	for _, a := range args {
+		switch {
+		case a == "--off":
+			off = true
+		case strings.HasPrefix(a, "--"):
+			return usageFail(stderr, fmt.Sprintf("repeat: unknown flag %q", a))
+		default:
+			pos = append(pos, a)
+		}
+	}
+	if len(pos) == 0 {
+		return usageFail(stderr, "repeat: expected an ID")
+	}
+	id, err := strconv.Atoi(pos[0])
+	if err != nil {
+		return usageFail(stderr, fmt.Sprintf("repeat: invalid ID %q", pos[0]))
+	}
+	if off && len(pos) > 1 {
+		return usageFail(stderr, "repeat: a rule and --off cannot be used together")
+	}
+	if !off && len(pos) < 2 {
+		return usageFail(stderr, "repeat: expected a rule or --off")
+	}
+	rule := strings.Join(pos[1:], " ")
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		if off {
+			t, err = l.ClearRepeat(id)
+		} else {
+			t, err = l.SetRepeat(id, rule)
+		}
+		return err
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	today, err := todo.ParseDue("today", now())
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, formatListLine(t, 0, &today))
 	return 0
 }
 
@@ -941,6 +1027,7 @@ func show(args []string, stdout, stderr io.Writer, path string) int {
 		if !t.Due.IsZero() {
 			line += " (due " + t.Due.String() + ")"
 		}
+		line += repeatMark(t)
 		fmt.Fprintln(stdout, line)
 		if t.Note != "" {
 			for _, line := range strings.Split(t.Note, "\n") {
