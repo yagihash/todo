@@ -57,6 +57,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return add(args[1:], stdout, stderr, path)
 	case "list":
 		return list(args[1:], stdout, stderr, path)
+	case "archive":
+		return archive(args[1:], stdout, stderr, path)
 	case "done":
 		return done(args[1:], stdout, stderr, path)
 	case "remove":
@@ -191,7 +193,7 @@ func add(args []string, stdout, stderr io.Writer, path string) int {
 }
 
 func list(args []string, stdout, stderr io.Writer, path string) int {
-	var open, doneOnly, noSummary, overdueOnly bool
+	var open, doneOnly, noSummary, overdueOnly, archived bool
 	var dueBefore string
 	var haveDueBefore bool
 	var tags []string
@@ -234,6 +236,8 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 			doneOnly = true
 		case a == "--no-summary":
 			noSummary = true
+		case a == "--archived":
+			archived = true
 		case a == "--overdue":
 			overdueOnly = true
 		case a == "--due-before":
@@ -278,6 +282,9 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 	if open && doneOnly {
 		return fail(stderr, fmt.Errorf("list: --open and --done cannot be used together"))
 	}
+	if archived && (open || doneOnly || overdueOnly || haveDueBefore) {
+		return usageErr(fmt.Errorf("list: --archived cannot be used with --open, --done, --overdue or --due-before"))
+	}
 	t0 := now()
 	today, err := todo.ParseDue("today", t0)
 	if err != nil {
@@ -294,6 +301,9 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 		return fail(stderr, err)
 	}
 	tasks := l.Tasks()
+	if archived {
+		tasks = l.Archived()
+	}
 	if overdueOnly || haveDueBefore {
 		var shown []todo.Task
 		for _, t := range tasks {
@@ -411,6 +421,35 @@ func find(args []string, stdout, stderr io.Writer, path string) int {
 	if len(found) == 0 {
 		return 1
 	}
+	return 0
+}
+
+// errNothingToArchive ends the update of archive without a save.
+var errNothingToArchive = errors.New("nothing to archive")
+
+// archive moves every done task to the archive. Arguments are a usage error.
+func archive(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) > 0 {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(fmt.Sprintf("archive: unexpected argument %q", args[0])))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	n := 0
+	err := todo.Update(path, func(l *todo.List) error {
+		n = len(l.Archive())
+		if n == 0 {
+			return errNothingToArchive
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errNothingToArchive) {
+		return fail(stderr, err)
+	}
+	word := "tasks"
+	if n == 1 {
+		word = "task"
+	}
+	fmt.Fprintf(stdout, "archived %d %s\n", n, word)
 	return 0
 }
 
