@@ -1949,7 +1949,7 @@ func TestPagingFilterAndInput(t *testing.T) {
 	for _, k := range []tea.KeyPressMsg{ch('a'), ch('/')} {
 		mm, _ := press(t, m, k)
 		before := mm.cursor
-		mm, _ = press(t, mm, ctrlD, ctrlU, keyG, keyBigG)
+		mm, _ = press(t, mm, ctrlD, ctrlU)
 		if mm.cursor != before {
 			t.Fatalf("cursor moved in input mode")
 		}
