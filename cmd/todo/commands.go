@@ -309,7 +309,9 @@ func fishScript() string {
 		for _, f := range c.flags {
 			b.WriteString("complete -c todo -n '" + cond + "' -l " + strings.TrimPrefix(f, "--") + "\n")
 		}
-		if len(argWords(c)) > 0 {
+		if c.cmdArg {
+			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 2' -a '" + words(argWords(c)) + "'\n")
+		} else if len(argWords(c)) > 0 {
 			b.WriteString("complete -c todo -n '" + cond + "; and not __fish_seen_subcommand_from " +
 				words(argWords(c)) + "' -a '" + words(argWords(c)) + "'\n")
 		}

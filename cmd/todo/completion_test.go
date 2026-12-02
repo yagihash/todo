@@ -237,3 +237,11 @@ func TestZshAndFishCallTheTypedCommand(t *testing.T) {
 		t.Error("fish does not call the first word")
 	}
 }
+
+func TestFishHelpRule(t *testing.T) {
+	script, _ := completionScript("fish")
+	want := "complete -c todo -n '__fish_seen_subcommand_from help; and test (count (commandline -opc)) -eq 2' -a '" + words(commandNames()) + "'\n"
+	if !strings.Contains(script, want) {
+		t.Errorf("fish script lacks %q", want)
+	}
+}
