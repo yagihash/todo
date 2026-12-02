@@ -30,7 +30,10 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
   - `mon` … `sun`: the next such day after today, never today (on a Monday, `mon` is 7 days away)
 
   Days are counted on the calendar, so a daylight saving change does not shift them. An invalid date or an unknown ID exits with 1 and changes nothing; a missing ID or date, an ID that is not a number, both a date and `--clear`, or an unknown flag prints the usage and exits with 2. `todo show` prints the due date after the task as `(due YYYY-MM-DD)`.
-- `todo done ID` marks a task as done and prints it.
+- `todo done ID` marks a task as done and prints it. When the task repeats (see `todo repeat`), the next task is added and printed on a second line, as `next: ` and the task in the form of `todo list`, with its new ID and due date.
+- `todo repeat ID RULE` makes a task repeat and prints it as `todo list` does; `todo repeat ID --off` turns repeating off. RULE is one of `daily`, `weekly` (every 7 days), `monthly` or `every Nd` (every N days, N from 1 to 365 with no leading zero), in lowercase. `every Nd` can be given as two words (`todo repeat 1 every 3d`) or as one quoted argument (`todo repeat 1 "every 3d"`); the other rules are one word. A missing ID or rule, an ID that is not a number, both a rule and `--off`, or an unknown flag prints the usage and exits with 2; an invalid rule or an unknown ID prints one error line, exits with 1 and leaves the file unchanged. `todo list` and `todo show` print a task with a rule with its rule in brackets at the end of the line (after the due date and the tags), as in ` [every 3d]` or ` [monthly]`; a task without a rule prints as before.
+
+  When a repeating task is marked done (`todo done`, or in the terminal UI), a new task is added right after it: a new ID, the same text, tags, priority, note and rule, not done, and the next due date. The next due date is one step after the due date of the task, or after today when it has none. A task that is marked not done and then done again adds another task; marking a done task done again adds none. Days are counted on the calendar. `monthly` keeps the day of the month and moves to the next month; when that month is shorter, it takes the last day of that month (January 31 gives February 28, or 29 in a leap year), and the clamped day is not remembered: the date after January 31 is February 28 and the one after that is March 28, not March 31. If no ID is left or the next date is after the year 9999, `todo done` fails and changes nothing.
 - `todo remove ID` removes a task and prints it. The task goes to the trash and stays there for 30 days; after that it is dropped.
 - `todo trash` lists the trashed tasks, one per line, with the ID right-aligned, the day it was removed (`YYYY-MM-DD`, local time) and the text, oldest removal first. An empty trash prints nothing. `todo restore ID` puts a trashed task back at the end of the list with its ID and prints it like `add`; an unknown ID is an error (exit 1), a missing or non-numeric ID prints the usage and exits with 2. `todo purge` empties the trash for good and prints `purged N tasks` (`purged 1 task` for one). Purged and expired tasks never get their ID back. The TUI's `d` also moves the task to the trash.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
@@ -39,7 +42,7 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
 - `todo move ID POS` moves a task to line POS of what `todo list` shows (counted from 1) and prints it. POS must be between 1 and the number of tasks; moving a task to the place it already has changes nothing and is not an error.
 - `todo tag ID TAG...` adds one or more tags to a task and prints it; `todo untag ID TAG...` removes them. A tag is 1 to 32 characters of lowercase letters, digits and `-`, not starting or ending with `-`; a leading `#` is optional and dropped. A task has at most 10 tags. Tags already there (or missing, for `untag`) are not an error. Nothing changes when a command fails. A missing ID or tag, or an ID that is not a number, prints the usage and exits with 2.
 - `todo note ID --text TEXT` saves TEXT as the note of a task; without `--text` the note is read from standard input up to EOF, and `--text ''` clears it. It prints one confirmation line. A note must be valid UTF-8 and at most 4096 bytes (CRLF becomes LF, trailing newlines are dropped); otherwise, or for an unknown ID, nothing changes and it exits with 1. A missing or non-numeric ID, or an unknown flag, prints the usage and exits with 2.
-- `todo show ID` prints a task like `todo list` does (ID, done mark, text, tags), followed by its note, each line indented by 4 spaces. `todo list` does not print notes.
+- `todo show ID` prints a task like `todo list` does (ID, done mark, text, tags), followed by its note, each line indented by 4 spaces. Like `todo list`, it prints the priority mark (`!` for high, `.` for low) before the checkbox. `todo list` does not print notes.
 - `todo find WORD...` prints the tasks whose text contains every WORD, in the order of the list and in the same format as `todo list` (without the summary line). Only the text is searched, not notes or tags. The rules are: case is ignored (also for non-ASCII letters); each word is matched as a plain substring, with no wildcards or regular expressions, and the order of the words does not matter; full-width and half-width letters are not the same (`ＡＢＣ` does not match `abc`), and neither are hiragana and katakana. It exits with 0 when at least one task matches. When no task matches it prints nothing and exits with 1, so a script can test for a match with `if todo find milk >/dev/null`. No word, or an unknown flag, prints the usage and exits with 2; use `--` before a word that starts with `-`. A read error prints one line on standard error and exits with 1.
 - `todo stats` prints a table of counts: one row each for `total`, `done`, `open` and `overdue` (open tasks due before today, by the same clock as `todo list`), then one row per tag as `#tag`, sorted by tag; a task with several tags counts for each. Labels are left-aligned and counts right-aligned, and every row except `total` is followed by a bar of `█`: its length is count/total of the longest bar, rounded down, at least one `█` for a count above 0 and none for 0. The longest bar fills the width left after the label, the count and one space, so no line is longer than the width. The width is `--width N` (or `--width=N`, N an integer from 20 to 1000), else the `COLUMNS` environment variable when it is a valid integer from 20 to 1000, else 80; `--json` ignores it. With no tasks it prints the four rows with 0. `todo stats --json` prints one JSON object and a newline instead: `{"total":3,"done":1,"open":2,"overdue":1,"tags":[{"tag":"home","count":2}]}`; `tags` is `[]` when no task has a tag. Any other argument prints the usage and exits with 2; a read error prints one line on standard error and exits with 1.
 - `todo export` writes the list (not the archive or the trash) to standard output; `--format F` (or `--format=F`) picks `json` (the default), `csv`, `md` or `todotxt`. It only reads the file; a missing file is an empty list and a broken one exits with 1. An unknown format or an extra argument prints one line on standard error and exits with 2, with nothing on standard output. Redirect it (`todo export > todos.json`) to keep it; the formats are described in [docs/file-format.md](docs/file-format.md). Examples:
@@ -70,7 +73,7 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
   $ todo import todos.csv
   imported 0, skipped 3
   ```
-- `todo backup` copies the save file to `<file>.YYYYMMDD-HHMMSS.bak` (local time) in the same directory, prints the path on one line and exits with 0. At most 10 backups are kept: the oldest are removed. A missing save file, or a second backup in the same second, prints one line on standard error and exits with 1. `todo backup --list` prints the backups, newest first, one per line with the date and the path (nothing when there are none).
+- `todo backup` copies the save file to `<file>.YYYYMMDD-HHMMSS.bak` (UTC) in the same directory, prints the path on one line and exits with 0. At most 10 backups are kept: the oldest are removed. A missing save file, or a second backup in the same second, prints one line on standard error and exits with 1. `todo backup --list` prints the backups, newest first, one per line with the date and the path (nothing when there are none).
 - `todo doctor [--fix]` lists the problems of the save file, one per line as `CODE: MESSAGE`, followed by ` (fixable)` when `--fix` can repair it. The lines hold only fixed words and numbers, never text from the file. A healthy or missing file prints `no problems` and exits with 0; when any problem is found it exits with 1. `--fix` repairs the fixable problems, prints `fixed CODE: MESSAGE` for each, then the problems that are left; it exits with 0 when none is left and with 1 otherwise. An error (such as a loop of links) prints one line starting with `todo: ` and exits with 1; an extra argument or an unknown flag exits with 2. The codes:
 
   | Code | Meaning | Fixable |
@@ -97,7 +100,7 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
   ```
 - `todo tui` opens a terminal UI to browse, add, edit and remove tasks.
 - `todo help` prints the usage on standard output and exits with 0; `todo help COMMAND` prints the synopsis, the description and the flags of one command. An unknown command or more than one argument prints one line on standard error and exits with 2.
-- `todo version` prints `todo VERSION` on one line and exits with 0; any argument prints one line on standard error and exits with 2. The version is, in this order: the value set at build time, the module version when installed with `go install github.com/yagihash/todo/cmd/todo@vX`, or `dev`. Packagers set it with `go build -ldflags "-X main.version=v1.2.3" -o todo ./cmd/todo`.
+- `todo version` prints `todo VERSION` on one line and exits with 0; any argument prints one line on standard error and exits with 2. The version is, in this order: the value set at build time, the module version when installed with `go install github.com/yagihash/todo/cmd/todo@vX`, or `dev`. Since Go 1.24 a build from a git checkout is stamped with a version too, so `dev` appears only for a build without git information (for example `go build` outside a repository or with `-buildvcs=false`). Packagers set it with `go build -ldflags "-X main.version=v1.2.3" -o todo ./cmd/todo`.
 - `todo man` prints a man page in roff, built from the same command table as the usage; any argument prints one line on standard error and exits with 2 (see [Man page](#man-page)).
 - `todo completion SHELL` prints the completion script of `bash`, `zsh` or `fish` (see [Completion](#completion)).
 
@@ -177,8 +180,8 @@ Errors go to standard error with exit code 1. `todo` with no arguments prints th
 
 `todo completion SHELL` prints a completion script. It completes the commands,
 the flags of `list`, the formats of `export --format` and `import --format` (and file names for `import`), the shells of `completion`, and the IDs of `done`,
-`remove`, `restore` (from the trash), `edit`, `move`, `tag` and `untag` (with the text of each task as the hint, where the
-shell shows one). Load it in the shell you use:
+`remove`, `restore` (from the trash), `edit`, `move`, `tag`, `untag` and `repeat` (with the text of each task as the hint, where the
+shell shows one), and the rule words after the ID of `repeat`. Load it in the shell you use:
 
 ```sh
 # bash: add to ~/.bashrc
@@ -256,8 +259,13 @@ a removed task is never given to a new one, also across runs. A file in the old
 format (a plain array of tasks) is still read and is upgraded the next time the
 list is saved.
 
+A binary built before `todo archive` existed does not know the `archived` array:
+when it saves the file it drops that array, and the archived tasks are lost. Do
+not mix such a binary with a file that has an archive.
+
 Next to the list there is a file with the same name and `.lock` added
-(`todos.json.lock`). It is created by the commands that change the list, stays
+(`todos.json.lock`; when `TODO_FILE` is a symbolic link, next to the file the
+link points to, not next to the link, as in [the file format](docs/file-format.md)). It is created by the commands that change the list, stays
 after them, and is always empty. It is expected and harmless, and can be
 removed when no `todo` is running.
 
@@ -277,3 +285,13 @@ still be lost.
 ```sh
 go vet ./... && go test ./...
 ```
+
+### Fuzz tests
+
+`go test ./...` only replays the saved inputs under `testdata/fuzz/`. To search for new inputs by hand:
+
+```sh
+go test -fuzz FuzzName -fuzztime 30s ./path
+```
+
+A nightly workflow (`.github/workflows/fuzz.yml`) does this for every fuzz test. When it fails, it uploads the new inputs as an artifact, to be added under `testdata/fuzz/` as regression inputs.
