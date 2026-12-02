@@ -1188,7 +1188,7 @@ func TestMoveTaskKeysInModes(t *testing.T) {
 
 func TestMoveTaskHelp(t *testing.T) {
 	m, _ := newModel(t, "a")
-	if got := m.View().Content; !strings.Contains(got, "K/J: move task") {
+	if got := m.View().Content; !strings.Contains(got, "?: keys") {
 		t.Fatalf("View = %q", got)
 	}
 }
@@ -1346,18 +1346,18 @@ func checkWidths(t *testing.T, view string, width int) {
 func TestViewWidth20(t *testing.T) {
 	m, _ := newModel(t, "買い物に行ってパンと牛乳を買う", "short")
 	m = withSize(m, 20, 10)
-	want := "> 1  [ ]   買い物に…\n  2  [ ]   short\n\nj/k or up/down: mov…\n"
+	want := "> 1  [ ]   買い物に…\n  2  [ ]   short\n\nj/k: move  space: t…\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, ch('a'))
 	m = typeText(t, m, "あいうえおかきくけこさしすせそ")
-	want = "> 1  [ ]   買い物に…\n  2  [ ]   short\nadd> あいうえおかき…\n\nenter: add  esc: ca…\n"
+	want = "> 1  [ ]   買い物に…\n  2  [ ]   short\nadd> あいうえおかき…\n\nenter: save  esc: c…\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape}, ch('d'))
-	want = "> 1  [ ]   買い物に…\n  2  [ ]   short\nremove 1 \"買い物に…\ny: remove  any othe…\n"
+	want = "> 1  [ ]   買い物に…\n  2  [ ]   short\nremove 1 \"買い物に…\ny: remove  other ke…\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -1400,7 +1400,7 @@ func TestViewScrollKeepsHelp(t *testing.T) {
 		if n := strings.Count(out, "\n"); n != 6 {
 			t.Fatalf("%d lines, want 6:\n%s", n, out)
 		}
-		if !strings.Contains(out, ">") || !strings.HasSuffix(out, "j/k or up/down…\n") {
+		if !strings.Contains(out, ">") || !strings.HasSuffix(out, "j/k: move  spa…\n") {
 			t.Fatalf("cursor or help missing:\n%s", out)
 		}
 	}
@@ -1409,7 +1409,7 @@ func TestViewScrollKeepsHelp(t *testing.T) {
 func TestViewWindowTallerThanList(t *testing.T) {
 	m, _ := newModel(t, "あいうえお")
 	m = withSize(m, 10, 30)
-	want := "> 1  [ ] …\n\nj/k or up…\n"
+	want := "> 1  [ ] …\n\nj/k: move…\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -1582,7 +1582,7 @@ func TestPriorityMarkWidth10(t *testing.T) {
 	}
 	m.list = l
 	m = withSize(m, 10, 30)
-	want := "> 1  [ ] …\n\nj/k or up…\n"
+	want := "> 1  [ ] …\n\nj/k: move…\n"
 	got := m.View().Content
 	if got != want {
 		t.Fatalf("View = %q, want %q", got, want)
@@ -1787,5 +1787,97 @@ func TestSearchFitsWidth(t *testing.T) {
 		check()
 		mm = typeText(t, mm, "x")
 		_ = mm
+	}
+}
+
+func TestKeysOverlayOpenClose(t *testing.T) {
+	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
+	for _, k := range []tea.KeyPressMsg{ch('?'), esc, ch('q')} {
+		m, _ := newModel(t, "a", "b")
+		m = withSize(m, 80, 30)
+		m, _ = press(t, m, down, ch('?'))
+		if m.mode.kind != modeKeys {
+			t.Fatal("? did not open the overlay")
+		}
+		out := m.View().Content
+		for _, want := range []string{"move the cursor down", "toggle done", "remove the task", "search", "quit", keysHelp} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("overlay lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "[ ]") {
+			t.Fatalf("task rows shown in the overlay:\n%s", out)
+		}
+		m, cmd := press(t, m, k)
+		if m.mode.kind != modeList || m.cursor != 1 || cmd != nil {
+			t.Fatalf("%v: mode=%v cursor=%d cmd=%v", k, m.mode.kind, m.cursor, cmd)
+		}
+		if !strings.HasSuffix(m.View().Content, help+"\n") {
+			t.Fatalf("list help missing:\n%s", m.View().Content)
+		}
+	}
+}
+
+func TestKeysOverlayIgnoresKeys(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	m, _ = press(t, m, ch('?'))
+	for _, k := range []tea.KeyPressMsg{ch('d'), space, ch('a'), ch('e'), ch('J'), ch('j'), enter, ch('y')} {
+		m, _ = press(t, m, k)
+		if m.mode.kind != modeKeys {
+			t.Fatalf("%v left the overlay", k)
+		}
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Tasks(); got[0].Done || got[1].Done || len(got) != 2 || m.cursor != 0 {
+		t.Fatalf("something changed: %+v", got)
+	}
+	if _, cmd := press(t, m, ctrlC); cmd == nil {
+		t.Fatal("ctrl+c did not quit")
+	}
+}
+
+func TestHelpLinePerMode(t *testing.T) {
+	m, _ := newModel(t, "a")
+	last := func(m Model) string {
+		lines := strings.Split(strings.TrimSuffix(m.View().Content, "\n"), "\n")
+		return lines[len(lines)-1]
+	}
+	if got := last(m); !strings.HasSuffix(got, "?: keys") {
+		t.Fatalf("list: %q", got)
+	}
+	for _, c := range []struct {
+		key  rune
+		want string
+	}{
+		{'a', "enter: save  esc: cancel"},
+		{'e', "enter: save  esc: cancel"},
+		{'/', "enter: keep filter  esc: clear"},
+		{'d', "y: remove  other key: cancel"},
+		{'?', "?/esc/q: close"},
+	} {
+		n, _ := press(t, m, ch(c.key))
+		if got := last(n); got != c.want {
+			t.Fatalf("%c: %q, want %q", c.key, got, c.want)
+		}
+	}
+}
+
+func TestKeysOverlayNarrow(t *testing.T) {
+	m, _ := newModel(t, "a")
+	m, _ = press(t, m, ch('?'))
+	for _, size := range [][2]int{{20, 5}, {80, 30}, {1, 1}} {
+		n := withSize(m, size[0], size[1])
+		lines := strings.Split(strings.TrimSuffix(n.View().Content, "\n"), "\n")
+		if len(lines) > size[1] {
+			t.Fatalf("%v: %d lines", size, len(lines))
+		}
+		for _, l := range lines {
+			if w := ansi.StringWidth(l); w > size[0] {
+				t.Fatalf("%v: line %q is %d wide", size, l, w)
+			}
+		}
 	}
 }

@@ -13,17 +13,34 @@ import (
 )
 
 const (
-	help           = "j/k or up/down: move  K/J: move task  space: toggle  enter: note  a: add  e: edit  d: remove  /: search  q: quit"
-	searchHelp     = "enter: keep filter  esc: clear filter"
+	help           = "j/k: move  space: toggle  a: add  /: search  q: quit  ?: keys"
+	keysHelp       = "?/esc/q: close"
+	searchHelp     = "enter: keep filter  esc: clear"
 	searchPrompt   = "search> "
 	noMatch        = "No task matches."
 	moveOffMessage = "moving tasks is off while a filter is on; esc clears it"
-	addHelp        = "enter: add  esc: cancel"
+	addHelp        = "enter: save  esc: cancel"
 	editHelp       = "enter: save  esc: cancel"
-	removeHelp     = "y: remove  any other key: cancel"
+	removeHelp     = "y: remove  other key: cancel"
 	addPrompt      = "add> "
 	editPrompt     = "edit> "
 )
+
+// keyList is what the key overlay shows: one key per line.
+var keyList = []string{
+	"j, down       move the cursor down",
+	"k, up         move the cursor up",
+	"J             move the task down",
+	"K             move the task up",
+	"space         toggle done",
+	"enter         show or hide the note",
+	"a             add a task",
+	"e             edit the task",
+	"d             remove the task",
+	"/             search",
+	"q, ctrl+c     quit",
+	"?             show or close this list",
+}
 
 // Model is the state of the TUI. It implements tea.Model.
 type Model struct {
@@ -48,6 +65,7 @@ const (
 	modeEdit                          // keys go to the input line, which edits a task
 	modeConfirmRemove                 // the next key answers "remove ...?"
 	modeSearch                        // keys go to the search line, which narrows the list as it is typed
+	modeKeys                          // the list of keys is shown in place of the tasks
 )
 
 // mode is what the TUI is doing, with the data that belongs to it. The zero
@@ -147,6 +165,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateSearch(key)
 	case modeConfirmRemove:
 		return m.updateRemove(key)
+	case modeKeys:
+		switch key.Keystroke() {
+		case "ctrl+c":
+			return m, tea.Quit
+		case "?", "shift+?", "esc", "q":
+			m.mode = mode{}
+		}
+		return m, nil
 	}
 	return m.updateList(key)
 }
@@ -177,6 +203,8 @@ func (m Model) updateList(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		} else if m.cursor < n-1 {
 			m.moveTask(1)
 		}
+	case "?", "shift+?":
+		m.mode = mode{kind: modeKeys}
 	case "/":
 		m.mode = mode{kind: modeSearch, input: []rune(m.filter)}
 	case "esc":
@@ -592,7 +620,14 @@ func (m Model) render() string {
 		start = m.top
 		end = m.window(start, rows)
 	}
-	if rows < 0 || rows > 0 {
+	if m.mode.kind == modeKeys {
+		for _, l := range keyList {
+			if rows >= 0 && len(lines) >= rows {
+				break
+			}
+			lines = append(lines, m.fit(l))
+		}
+	} else if rows < 0 || rows > 0 {
 		if len(tasks) == 0 {
 			if len(m.words()) > 0 {
 				lines = append(lines, m.fit(noMatch))
@@ -649,6 +684,8 @@ func (m Model) render() string {
 		tail = append(tail, m.fit(hp))
 	} else if m.mode.kind == modeConfirmRemove {
 		tail = append(tail, m.fit(removeHelp))
+	} else if m.mode.kind == modeKeys {
+		tail = append(tail, m.fit(keysHelp))
 	} else {
 		tail = append(tail, m.fit(help))
 	}

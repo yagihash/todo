@@ -24,7 +24,7 @@ const (
 // enter, esc, backspace, or a window size (sometimes as small as 1x1).
 func randomMsg(r *rand.Rand) tea.Msg {
 	known := []tea.KeyPressMsg{
-		ch('j'), ch('k'), ch('K'), ch('J'), ch('a'), ch('e'), ch('d'), ch('y'), ch('n'), ch('q'), ch('/'),
+		ch('j'), ch('k'), ch('K'), ch('J'), ch('a'), ch('e'), ch('d'), ch('y'), ch('n'), ch('q'), ch('/'), ch('?'),
 		{Code: 'k', Mod: tea.ModShift}, {Code: 'j', Mod: tea.ModShift},
 		up, down, space, ctrlC,
 	}
@@ -64,7 +64,7 @@ func checkConsistent(m Model) error {
 		return fmt.Errorf("cursor %d outside list of %d", m.cursor, n)
 	}
 	switch m.mode.kind {
-	case modeList, modeAdd, modeEdit, modeConfirmRemove, modeSearch:
+	case modeList, modeAdd, modeEdit, modeConfirmRemove, modeSearch, modeKeys:
 	default:
 		return fmt.Errorf("unknown mode %d", m.mode.kind)
 	}
