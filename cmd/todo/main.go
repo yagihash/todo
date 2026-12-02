@@ -146,7 +146,7 @@ func formatListLine(t todo.Task, width int, today *todo.Date) string {
 	}
 	if today != nil && !t.Due.IsZero() {
 		s += " (due " + t.Due.String()
-		if overdue(t, *today) {
+		if t.Overdue(*today) {
 			s += " " + overdueMark
 		}
 		s += ")"
@@ -159,12 +159,6 @@ func formatListLine(t todo.Task, width int, today *todo.Date) string {
 
 // overdueMark is printed by list after the due date of an overdue task.
 const overdueMark = "OVERDUE"
-
-// overdue reports whether t is open and due before today. A task due today,
-// a done task and a task without a due date are not overdue.
-func overdue(t todo.Task, today todo.Date) bool {
-	return !t.Done && !t.Due.IsZero() && t.Due.Compare(today) < 0
-}
 
 // prioMark returns the mark of list for a priority.
 func prioMark(p string) string {
@@ -335,7 +329,7 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 	if overdueOnly || haveDueBefore {
 		var shown []todo.Task
 		for _, t := range tasks {
-			if overdueOnly && !overdue(t, today) {
+			if overdueOnly && !t.Overdue(today) {
 				continue
 			}
 			if haveDueBefore && (t.Due.IsZero() || t.Due.Compare(before) >= 0) {

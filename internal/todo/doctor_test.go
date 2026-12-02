@@ -86,7 +86,7 @@ func TestCheckBadID(t *testing.T) {
 }
 
 func TestCheckNextID(t *testing.T) {
-	p := doctorFile(t, `{"next_id": 2, "tasks": [{"id": 1, "text": "a"}], "trash": [{"id": 4, "text": "t"}]}`)
+	p := doctorFile(t, `{"next_id": 2, "tasks": [{"id": 1, "text": "a"}], "trash": [{"id": 4, "text": "t", "removed_at": "2026-01-01T00:00:00Z"}]}`)
 	ps, _ := Check(p)
 	if len(ps) != 1 || ps[0].Code != ProblemNextID || !ps[0].Fixable {
 		t.Errorf("problems = %+v", ps)

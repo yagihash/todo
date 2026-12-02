@@ -26,7 +26,7 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
 - `todo due ID DATE` sets the due date of a task and prints one line with the date as `YYYY-MM-DD`; `todo due ID --clear` removes it. DATE is read in lowercase, with no space, in the local time zone:
   - `YYYY-MM-DD`: that day (a day that does not exist, such as `2026-02-30`, or a year after 9999 is an error)
   - `today`, `tomorrow`
-  - `+Nd`: N days after today, N from 0 to 3650 (`+0d` is today)
+  - `+Nd`: N days after today, N from 0 to 3650, no leading zeros (`+0d` is today)
   - `mon` … `sun`: the next such day after today, never today (on a Monday, `mon` is 7 days away)
 
   Days are counted on the calendar, so a daylight saving change does not shift them. An invalid date or an unknown ID exits with 1 and changes nothing; a missing ID or date, an ID that is not a number, both a date and `--clear`, or an unknown flag prints the usage and exits with 2. `todo show` prints the due date after the task as `(due YYYY-MM-DD)`.

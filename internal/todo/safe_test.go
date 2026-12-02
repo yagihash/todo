@@ -27,3 +27,12 @@ func TestSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestSafeLineSeparators(t *testing.T) {
+	if got := Safe("a b c"); got != "a�b�c" {
+		t.Errorf("Safe = %q", got)
+	}
+	if got := string(Strip("a b c")); got != "abc" {
+		t.Errorf("Strip = %q", got)
+	}
+}

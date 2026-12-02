@@ -249,3 +249,46 @@ func TestNoDueFileUnchanged(t *testing.T) {
 		t.Errorf("file mentions due:\n%s", data)
 	}
 }
+
+func TestDateUnmarshalText(t *testing.T) {
+	var d Date
+	if err := d.UnmarshalText([]byte("2026-03-04")); err != nil || d.String() != "2026-03-04" {
+		t.Fatalf("got %v, %v", d, err)
+	}
+	if err := d.UnmarshalText(nil); err != nil || !d.IsZero() {
+		t.Fatalf("empty: got %v, %v", d, err)
+	}
+	if err := d.UnmarshalText([]byte("2026-02-30")); !errors.Is(err, ErrInvalidDue) {
+		t.Errorf("err %v, want ErrInvalidDue", err)
+	}
+}
+
+func TestParseDueLeadingZeros(t *testing.T) {
+	now := time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
+	for _, s := range []string{"+00d", "+01d", "+0010d"} {
+		if _, err := ParseDue(s, now); !errors.Is(err, ErrInvalidDue) {
+			t.Errorf("%s: err %v, want ErrInvalidDue", s, err)
+		}
+	}
+	if d, err := ParseDue("+0d", now); err != nil || d.String() != "2026-03-04" {
+		t.Errorf("+0d: %v, %v", d, err)
+	}
+}
+
+func TestTaskOverdue(t *testing.T) {
+	today, _ := NewDate(2026, 3, 4)
+	yest, _ := NewDate(2026, 3, 3)
+	for _, c := range []struct {
+		t    Task
+		want bool
+	}{
+		{Task{Due: yest}, true},
+		{Task{Due: today}, false},
+		{Task{Due: yest, Done: true}, false},
+		{Task{}, false},
+	} {
+		if got := c.t.Overdue(today); got != c.want {
+			t.Errorf("%+v: %v", c.t, got)
+		}
+	}
+}

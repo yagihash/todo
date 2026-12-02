@@ -27,7 +27,7 @@ type TrashedTask struct {
 // and ignore removed_at.
 func (t *TrashedTask) UnmarshalJSON(data []byte) error {
 	var extra struct {
-		RemovedAt time.Time `json:"removed_at"`
+		RemovedAt *time.Time `json:"removed_at"`
 	}
 	if err := json.Unmarshal(data, &extra); err != nil {
 		return err
@@ -35,7 +35,10 @@ func (t *TrashedTask) UnmarshalJSON(data []byte) error {
 	if err := t.Task.UnmarshalJSON(data); err != nil {
 		return err
 	}
-	t.RemovedAt = extra.RemovedAt
+	if extra.RemovedAt == nil || extra.RemovedAt.IsZero() {
+		return fmt.Errorf("trashed task %d: removed_at is missing: %w", t.ID, ErrInvalidFile)
+	}
+	t.RemovedAt = *extra.RemovedAt
 	return nil
 }
 
