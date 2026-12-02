@@ -778,3 +778,115 @@ func TestShowPrintsSafeNote(t *testing.T) {
 		}
 	}
 }
+
+// setClock fixes the clock of due to the given local day at noon.
+func setClock(t *testing.T, y int, m time.Month, d int) {
+	t.Helper()
+	old := now
+	now = func() time.Time { return time.Date(y, m, d, 12, 0, 0, 0, time.Local) }
+	t.Cleanup(func() { now = old })
+}
+
+func TestDue(t *testing.T) {
+	tests := []struct {
+		name string
+		y, d int
+		m    time.Month
+		date string
+		want string
+	}{
+		{"iso", 2026, 12, time.March, "2027-01-31", "2027-01-31"},
+		{"today", 2026, 12, time.March, "today", "2026-03-12"},
+		{"month end tomorrow", 2026, 31, time.January, "tomorrow", "2026-02-01"},
+		{"month end +1d", 2026, 31, time.January, "+1d", "2026-02-01"},
+		{"year end +1d", 2026, 31, time.December, "+1d", "2027-01-01"},
+		{"leap Feb 28 tomorrow", 2028, 28, time.February, "tomorrow", "2028-02-29"},
+		{"leap Feb 28 +1d", 2028, 28, time.February, "+1d", "2028-02-29"},
+		{"leap Feb 28 +2d", 2028, 28, time.February, "+2d", "2028-03-01"},
+		{"non-leap Feb 28 tomorrow", 2027, 28, time.February, "tomorrow", "2027-03-01"},
+		{"weekday", 2026, 2, time.December, "mon", "2026-12-07"}, // Dec 2 2026 is a Wednesday
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setClock(t, tt.y, tt.m, tt.d)
+			path := filepath.Join(t.TempDir(), "todos.json")
+			runCmd(t, path, "add", "a")
+			code, out, errs := runCmd(t, path, "due", "1", tt.date)
+			if code != 0 || errs != "" || !strings.Contains(out, tt.want) || strings.Count(out, "\n") != 1 {
+				t.Fatalf("due: code=%d out=%q err=%q", code, out, errs)
+			}
+			l, err := todo.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := l.Tasks()[0].Due.String(); got != tt.want {
+				t.Fatalf("saved %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDueClearAndShow(t *testing.T) {
+	setClock(t, 2026, time.March, 12)
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "a")
+	runCmd(t, path, "note", "1", "--text", "n")
+	runCmd(t, path, "due", "1", "+3d")
+	if _, out, _ := runCmd(t, path, "show", "1"); out != "1  [ ] a (due 2026-03-15)\n    n\n" {
+		t.Fatalf("show: %q", out)
+	}
+	if _, out, _ := runCmd(t, path, "list", "--no-summary"); out != "1  [ ] a\n" {
+		t.Fatalf("list changed: %q", out)
+	}
+	if code, out, errs := runCmd(t, path, "due", "1", "--clear"); code != 0 || out == "" || errs != "" {
+		t.Fatalf("clear: code=%d out=%q err=%q", code, out, errs)
+	}
+	if _, out, _ := runCmd(t, path, "show", "1"); out != "1  [ ] a\n    n\n" {
+		t.Fatalf("show after clear: %q", out)
+	}
+}
+
+func TestDueErrors(t *testing.T) {
+	setClock(t, 2026, time.March, 12)
+	tests := []struct {
+		name string
+		args []string
+		code int
+	}{
+		{"invalid date", []string{"due", "1", "2026-02-30"}, 1},
+		{"garbage date", []string{"due", "1", "soon"}, 1},
+		{"unknown ID", []string{"due", "9", "today"}, 1},
+		{"unknown ID clear", []string{"due", "9", "--clear"}, 1},
+		{"no args", []string{"due"}, 2},
+		{"missing date", []string{"due", "1"}, 2},
+		{"bad ID", []string{"due", "x", "today"}, 2},
+		{"date and clear", []string{"due", "1", "today", "--clear"}, 2},
+		{"unknown flag", []string{"due", "1", "--soon"}, 2},
+		{"extra argument", []string{"due", "1", "today", "now"}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "todos.json")
+			runCmd(t, path, "add", "a")
+			runCmd(t, path, "due", "1", "2030-01-01")
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, out, errs := runCmd(t, path, tt.args...)
+			if code != tt.code || out != "" {
+				t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+			}
+			if tt.code == 1 && (strings.Count(errs, "todo:") != 1 || strings.Count(errs, "\n") != 1) {
+				t.Fatalf("want one line with todo: once, got %q", errs)
+			}
+			if tt.code == 2 && !strings.Contains(errs, "usage:") {
+				t.Fatalf("no usage: %q", errs)
+			}
+			after, _ := os.ReadFile(path)
+			if !bytes.Equal(before, after) {
+				t.Fatalf("file changed:\n%s\n%s", before, after)
+			}
+		})
+	}
+}

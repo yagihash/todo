@@ -20,6 +20,13 @@ Or run it directly: `go run ./cmd/todo list`.
   `todo list` prints the tags of a task after its text as ` #a #b` (sorted). `todo list --tag TAG` (or `--tag=TAG`) shows only the tasks that have the tag; give `--tag` several times to require every tag. A leading `#` is accepted; an invalid tag or a missing value exits with 2. It combines with `--open`, `--done` and `--no-summary`; the summary line counts only the tasks shown, and `--open`/`--done` still print no summary.
   `todo list` marks a task of high priority with `!` and of low priority with `.` in the column just before the checkbox (the second space between the ID and `[`): `1 ![ ] text`, `2 .[x] text`. A normal task prints as before: `3  [ ] text`. `todo list --prio high|normal|low` shows only the tasks with that priority, and `todo list --sort prio` shows high, then normal, then low, keeping the saved order inside each group (the file does not change). A value other than these exits with 2. Both combine with `--open`, `--done`, `--tag` and `--no-summary`.
 - `todo prio ID high|normal|low` sets the priority of a task and prints it. An invalid value or an unknown ID exits with 1 and changes nothing; a missing argument or an ID that is not a number prints the usage and exits with 2.
+- `todo due ID DATE` sets the due date of a task and prints one line with the date as `YYYY-MM-DD`; `todo due ID --clear` removes it. DATE is read in lowercase, with no space, in the local time zone:
+  - `YYYY-MM-DD`: that day (a day that does not exist, such as `2026-02-30`, or a year after 9999 is an error)
+  - `today`, `tomorrow`
+  - `+Nd`: N days after today, N from 0 to 3650 (`+0d` is today)
+  - `mon` … `sun`: the next such day after today, never today (on a Monday, `mon` is 7 days away)
+
+  Days are counted on the calendar, so a daylight saving change does not shift them. An invalid date or an unknown ID exits with 1 and changes nothing; a missing ID or date, an ID that is not a number, both a date and `--clear`, or an unknown flag prints the usage and exits with 2. `todo show` prints the due date after the task as `(due YYYY-MM-DD)`.
 - `todo done ID` marks a task as done and prints it.
 - `todo remove ID` removes a task and prints it.
 - `todo edit ID TEXT...` changes the text of a task and prints it.

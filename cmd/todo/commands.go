@@ -54,6 +54,16 @@ var commands = []command{
 	},
 	{name: "show", ids: true, synopsis: "show ID", desc: []string{"show a task with its note"}},
 	{name: "prio", ids: true, synopsis: "prio ID P", desc: []string{"set the priority of a task to high, normal or low"}},
+	{
+		name:     "due",
+		ids:      true,
+		synopsis: "due ID DATE|--clear",
+		desc: []string{
+			"set the due date of a task: YYYY-MM-DD, today, tomorrow, +Nd or",
+			"mon to sun (the next such day); --clear removes it",
+		},
+		flags: []string{"--clear"},
+	},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "completion", synopsis: "completion SHELL", desc: []string{"print the completion script of bash, zsh or fish"}, args: shells},
 	{
