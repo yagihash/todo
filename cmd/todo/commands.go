@@ -20,6 +20,7 @@ type command struct {
 	idArgs   []string            // the words that complete the argument after the ID
 	flagVals map[string][]string // the words that complete the value of a flag
 	files    bool                // the arguments are file names
+	listSubs []string            // the subcommands whose argument is the name of a named list
 	hidden   bool                // a helper for the scripts: not in the usage or the completions
 }
 
@@ -157,6 +158,19 @@ var commands = []command{
 			"--fix repairs the fixable ones (next_id, file mode, extra backups) and prints fixed CODE: MESSAGE",
 		},
 		flags: []string{"--fix"},
+	},
+	{
+		name:     "lists",
+		synopsis: "lists [new|rename|delete]",
+		desc: []string{
+			"lists shows the lists with their open and done tasks, the selected one marked *;",
+			"lists new NAME creates an empty list; lists rename OLD NEW renames one;",
+			"lists delete NAME [--force] deletes one (--force if it still has tasks);",
+			"the default list cannot be renamed or deleted",
+		},
+		flags:    []string{"--force"},
+		args:     []string{"new", "rename", "delete"},
+		listSubs: []string{"rename", "delete"},
 	},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "help", synopsis: "help [COMMAND]", desc: []string{"show the usage, or the help of one command"}, cmdArg: true},
@@ -347,6 +361,16 @@ _todo() {
       fi
 `
 		}
+		if len(c.listSubs) > 0 {
+			s += `      if [ "$cw" -eq 3 ]; then
+        case "${COMP_WORDS[2+off]}" in
+          ` + strings.Join(c.listSubs, "|") + `)
+            COMPREPLY=($(compgen -W "$("${COMP_WORDS[0]}" ` + listsCommand + ` 2>/dev/null)" -- "$cur"))
+            ;;
+        esac
+      fi
+`
+		}
 		if len(c.idArgs) > 0 {
 			s += `      if [ "$COMP_CWORD" -eq 3 ]; then
         COMPREPLY=($(compgen -W "` + words(c.idArgs) + `" -- "$cur"))
@@ -421,6 +445,10 @@ _todo() {
 		if c.ids {
 			s += "      if (( CURRENT - off == 3 )); then\n        _todo_ids" + idsArg(c) + "\n      fi\n"
 		}
+		if len(c.listSubs) > 0 {
+			s += "      if (( CURRENT - off == 4 )) && [[ $words[3+off] == (" + strings.Join(c.listSubs, "|") + ") ]]; then\n" +
+				"        compadd -- ${(f)\"$(\"${words[1]}\" " + listsCommand + " 2>/dev/null)\"}\n      fi\n"
+		}
 		if len(c.idArgs) > 0 {
 			s += "      if (( CURRENT == 4 )); then\n        compadd -- " + words(c.idArgs) + "\n      fi\n"
 		}
@@ -493,6 +521,10 @@ end
 		}
 		if c.ids {
 			b.WriteString("complete -c todo -n '" + cond + "; and test (count (__todo_tokens)) -eq 1' -a '(__todo_ids" + idsArg(c) + ")'\n")
+		}
+		if len(c.listSubs) > 0 {
+			b.WriteString("complete -c todo -n '" + cond + "; and __fish_seen_subcommand_from " + words(c.listSubs) +
+				"; and test (count (__todo_tokens)) -eq 2' -x -a '(__todo_lists)'\n")
 		}
 		if len(c.idArgs) > 0 {
 			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 3' -a '" + words(c.idArgs) + "'\n")

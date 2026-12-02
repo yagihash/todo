@@ -194,6 +194,10 @@ func TestListCompletion(t *testing.T) {
 		{"todo --list work a", "add archive"},
 		{"todo --list work done ", "1"},
 		{"todo --list work list --op", "--open"},
+		{"todo lists ", "new rename delete"},
+		{"todo lists rename ", "home work"},
+		{"todo lists delete w", "work"},
+		{"todo --list work lists delete h", "home"},
 	} {
 		w := strings.Split(tt.line, " ")
 		w[0] = wrapper

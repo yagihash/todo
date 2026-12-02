@@ -67,6 +67,17 @@ func start(args []string, stdout, stderr io.Writer, defaultPath func() (string, 
 		switch args[0] {
 		case "help", "version", "man", "completion", "__lists":
 			return run(args, stdout, stderr, path)
+		case "lists":
+			// lists works on the default file and marks the selected list.
+			if name == "" {
+				name = todo.DefaultListName
+			}
+			if name != todo.DefaultListName {
+				if _, err := todo.ListPath(path, name); err != nil {
+					return fail(stderr, err)
+				}
+			}
+			return listsCmd(args[1:], stdout, stderr, path, name)
 		}
 	}
 	if (set || name != "") && name != todo.DefaultListName {
@@ -139,6 +150,10 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return ids(args[1:], stdout, path)
 	case "__lists":
 		return listNames(stdout, path)
+	case "lists":
+		// start calls listsCmd itself, to tell it which list is selected;
+		// here path is taken as the default file.
+		return listsCmd(args[1:], stdout, stderr, path, todo.DefaultListName)
 	case "help":
 		return help(args[1:], stdout, stderr)
 	case "version":
@@ -1407,4 +1422,132 @@ func doctorCmd(args []string, stdout, stderr io.Writer, path string) int {
 		fmt.Fprintln(stdout, line)
 	}
 	return 1
+}
+
+// listsCmd is todo lists, todo lists new NAME, todo lists rename OLD NEW and
+// todo lists delete NAME [--force]. defaultPath is the default file and
+// selected the name of the list that --list or TODO_LIST picks, which lists
+// marks with a *.
+func listsCmd(args []string, stdout, stderr io.Writer, defaultPath string, selected string) int {
+	var pos []string
+	force := false
+	for _, a := range args {
+		switch {
+		case a == "--force":
+			force = true
+		case strings.HasPrefix(a, "-") && a != "-":
+			return usageFail(stderr, fmt.Sprintf("lists: unrecognized flag %q", a))
+		default:
+			pos = append(pos, a)
+		}
+	}
+	if len(pos) == 0 {
+		if force {
+			return usageFail(stderr, "lists: --force goes with delete")
+		}
+		return listLists(stdout, stderr, defaultPath, selected)
+	}
+	sub, rest := pos[0], pos[1:]
+	want := map[string]int{"new": 1, "rename": 2, "delete": 1}
+	n, ok := want[sub]
+	switch {
+	case !ok:
+		return usageFail(stderr, fmt.Sprintf("lists: unknown subcommand %q", sub))
+	case len(rest) < n:
+		return usageFail(stderr, "lists "+sub+": missing argument")
+	case len(rest) > n:
+		return usageFail(stderr, fmt.Sprintf("lists %s: unexpected argument %q", sub, rest[n]))
+	case force && sub != "delete":
+		return usageFail(stderr, "lists: --force goes with delete")
+	}
+	switch sub {
+	case "new":
+		return newList(stdout, stderr, defaultPath, rest[0])
+	case "rename":
+		if err := todo.RenameList(defaultPath, rest[0], rest[1]); err != nil {
+			return fail(stderr, fmt.Errorf("lists rename: %w", err))
+		}
+		return 0
+	}
+	return deleteList(stderr, defaultPath, rest[0], force)
+}
+
+// listLists prints one line per list: a * for the selected one, the name, and
+// the number of open and done tasks.
+func listLists(stdout, stderr io.Writer, defaultPath, selected string) int {
+	infos, err := todo.Lists(defaultPath)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	done := make([]int, len(infos))
+	nameW, openW, doneW := 0, 1, 1
+	for i, in := range infos {
+		l, err := todo.Load(in.Path)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		for _, t := range l.Tasks() {
+			if t.Done {
+				done[i]++
+			}
+		}
+		nameW = max(nameW, len(in.Name))
+		openW = max(openW, len(strconv.Itoa(in.Open)))
+		doneW = max(doneW, len(strconv.Itoa(done[i])))
+	}
+	for i, in := range infos {
+		mark := " "
+		if in.Name == selected {
+			mark = "*"
+		}
+		fmt.Fprintf(stdout, "%s %-*s  %*d open  %*d done\n", mark, nameW, todo.Safe(in.Name), openW, in.Open, doneW, done[i])
+	}
+	return 0
+}
+
+// newList creates an empty list file; an existing list is an error.
+func newList(stdout, stderr io.Writer, defaultPath, name string) int {
+	if err := todo.CheckListName(name); err != nil {
+		return fail(stderr, fmt.Errorf("lists new: %w", err))
+	}
+	p, err := todo.ListPath(defaultPath, name)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	err = todo.Update(p, func(*todo.List) error {
+		if _, err := os.Lstat(p); err == nil {
+			return fmt.Errorf("list %q: %w", name, todo.ErrListExists)
+		}
+		return nil
+	})
+	if err != nil {
+		return fail(stderr, fmt.Errorf("lists new: %w", err))
+	}
+	return 0
+}
+
+// deleteList deletes a list; one that still has tasks (open, done, archived
+// or trashed) needs force.
+func deleteList(stderr io.Writer, defaultPath, name string, force bool) int {
+	p, err := todo.ListPath(defaultPath, name)
+	if err != nil {
+		return fail(stderr, fmt.Errorf("lists delete: %w", err))
+	}
+	if !force {
+		l, err := todo.Load(p)
+		if err != nil {
+			return fail(stderr, fmt.Errorf("lists delete: %w", err))
+		}
+		if n := len(l.Tasks()) + len(l.Archived()) + len(l.Trash()); n > 0 {
+			noun := "tasks"
+			if n == 1 {
+				noun = "task"
+			}
+			return fail(stderr, fmt.Errorf("lists delete: list %q still has %d %s (use --force)", name, n, noun))
+		}
+	}
+	if err := todo.DeleteList(defaultPath, name); err != nil {
+		return fail(stderr, fmt.Errorf("lists delete: %w", err))
+	}
+	return 0
 }

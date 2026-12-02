@@ -264,6 +264,26 @@ The list is chosen in this order: `--list NAME`, then the `TODO_LIST` environmen
 
 A named list is the file `lists/NAME.json` in the directory of the default file (so `TODO_FILE` moves them too). The `lists` directory (mode 0700) and the file are created by the first change; reading a list that does not exist shows an empty list. Each list has its own lock file (`lists/NAME.json.lock`), so commands on different lists never wait for each other. `help`, `version`, `man` and `completion` work with or without `--list`; the completion scripts offer `--list` and the names of the existing lists.
 
+Manage the lists with `todo lists`:
+
+- `todo lists` prints one line per list: the default list first, then the named lists sorted by name, each with its number of open and done tasks (the archive and the trash are not counted). The list picked by `--list` or `TODO_LIST` is marked with `*`.
+- `todo lists new NAME` creates an empty list; it is an error (exit 1) if the list already exists.
+- `todo lists rename OLD NEW` renames a list; it is an error if NEW exists or OLD does not.
+- `todo lists delete NAME` deletes a list. A list that still has tasks (open, done, archived or in the trash) is kept unless you add `--force`.
+- The default list cannot be created, renamed or deleted (exit 1). A missing or extra argument, or an unknown subcommand or flag, prints the usage and exits with 2. Every failure leaves the files unchanged. The completion scripts offer the subcommands and, after `rename` and `delete`, the names of the lists.
+
+```console
+$ todo lists new work
+$ todo --list work add write report
+1  [ ] write report
+$ todo lists
+* default  1 open  1 done
+  work     1 open  0 done
+$ todo lists delete work
+todo: lists delete: list "work" still has 1 task (use --force)
+$ todo lists delete work --force
+```
+
 Set `TODO_AUTOBACKUP=1` to make a backup (as `todo backup` does, same 10-backup limit) of the existing save file just before each command or `todo tui` change saves it. Any other value, or none, means no backup. If the backup fails, nothing is saved and the command exits with 1. Backups are named by the second, so a second change in the same second keeps the first backup and makes no new one.
 
 The file is an object with the tasks and the counter for the next ID, for
