@@ -2,20 +2,23 @@ package main
 
 import (
 	"strings"
+
+	"github.com/yagihash/todo/internal/todo"
 )
 
 // command describes one command of todo. The usage text and the completion
 // scripts are both built from commands, so that they cannot differ.
 type command struct {
 	name     string
-	synopsis string   // the command as shown in the usage, with its arguments
-	desc     []string // the description, one entry per line
-	flags    []string // the flags the command accepts
-	args     []string // the words that complete the first argument, if fixed
-	cmdArg   bool     // the first argument is a command name
-	ids      bool     // the first argument is a task ID, completed from the list
-	idsFrom  string   // "trash" to complete the IDs from the trash instead of the list
-	hidden   bool     // a helper for the scripts: not in the usage or the completions
+	synopsis string              // the command as shown in the usage, with its arguments
+	desc     []string            // the description, one entry per line
+	flags    []string            // the flags the command accepts
+	args     []string            // the words that complete the first argument, if fixed
+	cmdArg   bool                // the first argument is a command name
+	ids      bool                // the first argument is a task ID, completed from the list
+	idsFrom  string              // "trash" to complete the IDs from the trash instead of the list
+	flagVals map[string][]string // the words that complete the value of a flag
+	hidden   bool                // a helper for the scripts: not in the usage or the completions
 }
 
 // idsCommand is the hidden command that the scripts call to list the tasks.
@@ -94,6 +97,15 @@ var commands = []command{
 			"--width N (20 to 1000) sizes the bars, default COLUMNS or 80",
 		},
 		flags: []string{"--json", "--width"},
+	},
+	{
+		name:     "export",
+		synopsis: "export [--format F]",
+		desc: []string{
+			"write the list to standard output as json (the default), csv, md or todotxt",
+		},
+		flags:    []string{"--format"},
+		flagVals: map[string][]string{"--format": todo.ExportFormats},
 	},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "help", synopsis: "help [COMMAND]", desc: []string{"show the usage, or the help of one command"}, cmdArg: true},
@@ -230,6 +242,15 @@ _todo() {
 `)
 	arms(&b, func(c command) string {
 		var s string
+		for _, f := range c.flags {
+			if v := c.flagVals[f]; len(v) > 0 {
+				s += `      if [ "${COMP_WORDS[COMP_CWORD-1]}" = "` + f + `" ]; then
+        COMPREPLY=($(compgen -W "` + words(v) + `" -- "$cur"))
+        return 0
+      fi
+`
+			}
+		}
 		if len(c.flags) > 0 {
 			s += `      COMPREPLY=($(compgen -W "` + words(c.flags) + `" -- "$cur"))` + "\n"
 		}
@@ -278,6 +299,15 @@ _todo() {
 `)
 	arms(&b, func(c command) string {
 		var s string
+		for _, f := range c.flags {
+			if v := c.flagVals[f]; len(v) > 0 {
+				s += `      if [ "$words[CURRENT-1]" = "` + f + `" ]; then
+        compadd -- ` + words(v) + `
+        return
+      fi
+`
+			}
+		}
 		if len(c.flags) > 0 {
 			s += "      compadd -- " + words(c.flags) + "\n"
 		}
@@ -308,7 +338,11 @@ func fishScript() string {
 	for _, c := range commands {
 		cond := "__fish_seen_subcommand_from " + c.name
 		for _, f := range c.flags {
-			b.WriteString("complete -c todo -n '" + cond + "' -l " + strings.TrimPrefix(f, "--") + "\n")
+			b.WriteString("complete -c todo -n '" + cond + "' -l " + strings.TrimPrefix(f, "--"))
+			if v := c.flagVals[f]; len(v) > 0 {
+				b.WriteString(" -x -a '" + words(v) + "'")
+			}
+			b.WriteString("\n")
 		}
 		if c.cmdArg {
 			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 2' -a '" + words(argWords(c)) + "'\n")
