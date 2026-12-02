@@ -251,6 +251,19 @@ It is not installed anywhere.
 The list is saved as JSON in `todo/todos.json` under the user config directory
 (`os.UserConfigDir`). Set `TODO_FILE` to use another file.
 
+### Named lists
+
+Besides the default list, you can keep named lists and pick one for any command:
+
+```sh
+todo --list work add buy milk     # --list goes before the command
+TODO_LIST=work todo list
+```
+
+The list is chosen in this order: `--list NAME`, then the `TODO_LIST` environment variable, then the default list. `--list default` (or an empty or `default` `TODO_LIST`) means the default list. A name is 1 to 32 characters out of `a-z`, `0-9` and `-`, not starting with `-`, and not `default`; anything else prints one `todo:` line and exits with 1 without creating a file. `--list` without a name exits with 2.
+
+A named list is the file `lists/NAME.json` in the directory of the default file (so `TODO_FILE` moves them too). The `lists` directory (mode 0700) and the file are created by the first change; reading a list that does not exist shows an empty list. Each list has its own lock file (`lists/NAME.json.lock`), so commands on different lists never wait for each other. `help`, `version`, `man` and `completion` work with or without `--list`; the completion scripts offer `--list` and the names of the existing lists.
+
 Set `TODO_AUTOBACKUP=1` to make a backup (as `todo backup` does, same 10-backup limit) of the existing save file just before each command or `todo tui` change saves it. Any other value, or none, means no backup. If the backup fails, nothing is saved and the command exits with 1. Backups are named by the second, so a second change in the same second keeps the first backup and makes no new one.
 
 The file is an object with the tasks and the counter for the next ID, for

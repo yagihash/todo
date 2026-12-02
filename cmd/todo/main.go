@@ -37,13 +37,42 @@ func main() {
 	os.Exit(start(os.Args[1:], os.Stdout, os.Stderr, todo.DefaultPath))
 }
 
-// start finds the path of the list with defaultPath and runs the command
-// against it. An error of defaultPath is printed like any other error.
+// listEnv is the environment variable that selects the list when --list is not
+// given.
+const listEnv = "TODO_LIST"
+
+// start finds the path of the default list with defaultPath, picks the list
+// (--list NAME before the command, else $TODO_LIST, else the default) and runs
+// the command against it. An error of defaultPath is printed like any other
+// error.
 func start(args []string, stdout, stderr io.Writer, defaultPath func() (string, error)) int {
 	todo.AutoBackup = os.Getenv("TODO_AUTOBACKUP") == "1"
+	name, set := os.Getenv(listEnv), false
+	if len(args) > 0 && (args[0] == "--list" || strings.HasPrefix(args[0], "--list=")) {
+		set = true
+		if v, ok := strings.CutPrefix(args[0], "--list="); ok {
+			name, args = v, args[1:]
+		} else if len(args) < 2 {
+			fmt.Fprintln(stderr, "todo: --list needs a list name")
+			return 2
+		} else {
+			name, args = args[1], args[2:]
+		}
+	}
 	path, err := defaultPath()
 	if err != nil {
 		return fail(stderr, err)
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "help", "version", "man", "completion", "__lists":
+			return run(args, stdout, stderr, path)
+		}
+	}
+	if (set || name != "") && name != todo.DefaultListName {
+		if path, err = todo.ListPath(path, name); err != nil {
+			return fail(stderr, err)
+		}
 	}
 	return run(args, stdout, stderr, path)
 }
@@ -108,6 +137,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
 		return ids(args[1:], stdout, path)
+	case "__lists":
+		return listNames(stdout, path)
 	case "help":
 		return help(args[1:], stdout, stderr)
 	case "version":
@@ -831,6 +862,20 @@ func completion(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, fmt.Errorf("completion: unknown shell %q (expected one of %s)", args[0], names))
 	}
 	fmt.Fprint(stdout, script)
+	return 0
+}
+
+// listNames is the helper of the completion scripts: it prints the names of
+// the named lists, one per line, and nothing when they cannot be listed. path
+// must be the default file, so start gives it the default path for __lists.
+func listNames(stdout io.Writer, path string) int {
+	infos, err := todo.Lists(path)
+	if err != nil {
+		return 0
+	}
+	for _, i := range infos[1:] {
+		fmt.Fprintln(stdout, i.Name)
+	}
 	return 0
 }
 

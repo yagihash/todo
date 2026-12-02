@@ -167,7 +167,7 @@ func TestBashCompletion(t *testing.T) {
 		line string // the words; the last one is the one being completed
 		want string
 	}{
-		{"todo ", "add list archive done remove trash restore purge edit move tag untag note show prio find due repeat stats export import backup restore-backup doctor tui help version man completion"},
+		{"todo ", "add list archive done remove trash restore purge edit move tag untag note show prio find due repeat stats export import backup restore-backup doctor tui help version man completion --list"},
 		{"todo l", "list"},
 		{"todo a", "add archive"},
 		{"todo list --", "--open --done --tag --prio --sort --overdue --due-before --archived --no-summary"},
@@ -245,17 +245,17 @@ func quoteAll(w []string) []string {
 func itoa(n int) string { return string(rune('0' + n)) }
 
 func TestZshAndFishCallTheTypedCommand(t *testing.T) {
-	if z := script(t, "zsh"); !strings.Contains(z, `"${words[1]}" __ids`) {
+	if z := script(t, "zsh"); !strings.Contains(z, `"${words[1]}" "${lst[@]}" __ids`) {
 		t.Error("zsh does not call the first word")
 	}
-	if f := script(t, "fish"); !strings.Contains(f, "(commandline -opc)[1] __ids") {
+	if f := script(t, "fish"); !strings.Contains(f, "(commandline -opc)[1] (__todo_listarg) __ids") {
 		t.Error("fish does not call the first word")
 	}
 }
 
 func TestFishHelpRule(t *testing.T) {
 	script, _ := completionScript("fish")
-	want := "complete -c todo -n '__fish_seen_subcommand_from help; and test (count (commandline -opc)) -eq 2' -a '" + words(commandNames()) + "'\n"
+	want := "complete -c todo -n '__fish_seen_subcommand_from help; and test (count (__todo_tokens)) -eq 1' -a '" + words(commandNames()) + "'\n"
 	if !strings.Contains(script, want) {
 		t.Errorf("fish script lacks %q", want)
 	}

@@ -26,6 +26,10 @@ type command struct {
 // idsCommand is the hidden command that the scripts call to list the tasks.
 const idsCommand = "__ids"
 
+// listsCommand is the hidden command that the scripts call to list the names
+// of the named lists.
+const listsCommand = "__lists"
+
 // idsTrash is the argument of idsCommand that lists the trashed tasks.
 const idsTrash = "trash"
 
@@ -169,6 +173,12 @@ var commands = []command{
 		},
 		hidden: true,
 	},
+	{
+		name:     "__lists",
+		synopsis: "__lists",
+		desc:     []string{"helper for the completion scripts, not meant for people: print the names of the named lists"},
+		hidden:   true,
+	},
 }
 
 // synopsisWidth is the width of the column of synopses in the usage text.
@@ -177,7 +187,7 @@ const synopsisWidth = 15
 // usageText builds the usage text from commands.
 func usageText() string {
 	var b strings.Builder
-	b.WriteString("usage: todo <command> [arguments]\n\ncommands:\n")
+	b.WriteString("usage: todo [--list NAME] <command> [arguments]\n\ncommands:\n")
 	indent := strings.Repeat(" ", 2+synopsisWidth+2)
 	for _, c := range commands {
 		if c.hidden {
@@ -281,12 +291,28 @@ func bashScript() string {
 	b.WriteString(`# bash completion for todo
 _todo() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
+  local off=0 lst=()
   COMPREPLY=()
-  if [ "$COMP_CWORD" -eq 1 ]; then
-    COMPREPLY=($(compgen -W "` + words(commandNames()) + `" -- "$cur"))
+  if [ "${COMP_WORDS[1]}" = "--list" ] && [ "$COMP_CWORD" -gt 2 ]; then
+    off=2
+    lst=(--list "${COMP_WORDS[2]}")
+  fi
+  local cw=$((COMP_CWORD-off))
+  if [ "${COMP_WORDS[1]}" = "--list" ] && [ "$COMP_CWORD" -eq 2 ]; then
+    local name
+    for name in $("${COMP_WORDS[0]}" ` + listsCommand + ` 2>/dev/null); do
+      case "$name" in "$cur"*) COMPREPLY+=("$name") ;; esac
+    done
     return 0
   fi
-  case "${COMP_WORDS[1]}" in
+  if [ "$cw" -eq 1 ]; then
+    COMPREPLY=($(compgen -W "` + words(commandNames()) + `" -- "$cur"))
+    if [ "$off" -eq 0 ] && [[ "--list" == "$cur"* ]]; then
+      COMPREPLY+=(--list)
+    fi
+    return 0
+  fi
+  case "${COMP_WORDS[1+off]}" in
 `)
 	arms(&b, func(c command) string {
 		var s string
@@ -310,14 +336,14 @@ _todo() {
 `
 		}
 		if len(argWords(c)) > 0 {
-			s += `      if [ "$COMP_CWORD" -eq 2 ]; then
+			s += `      if [ "$cw" -eq 2 ]; then
         COMPREPLY=($(compgen -W "` + words(argWords(c)) + `" -- "$cur"))
       fi
 `
 		}
 		if c.ids {
-			s += `      if [ "$COMP_CWORD" -eq 2 ]; then
-        COMPREPLY=($(compgen -W "$("${COMP_WORDS[0]}" ` + idsCommand + idsArg(c) + ` 2>/dev/null | cut -f1)" -- "$cur"))
+			s += `      if [ "$cw" -eq 2 ]; then
+        COMPREPLY=($(compgen -W "$("${COMP_WORDS[0]}" "${lst[@]}" ` + idsCommand + idsArg(c) + ` 2>/dev/null | cut -f1)" -- "$cur"))
       fi
 `
 		}
@@ -344,7 +370,7 @@ func zshScript() string {
 _todo_ids() {
   local -a ids
   local line text
-  for line in ${(f)"$("${words[1]}" ` + idsCommand + ` $1 2>/dev/null)"}; do
+  for line in ${(f)"$("${words[1]}" "${lst[@]}" ` + idsCommand + ` $1 2>/dev/null)"}; do
     text=${line#*$'\t'}
     text=${text//\\/\\\\}
     ids+=("${line%%$'\t'*}:${text//:/\\:}")
@@ -352,11 +378,26 @@ _todo_ids() {
   _describe -t ids 'task' ids
 }
 _todo() {
-  if (( CURRENT == 2 )); then
-    compadd -- ` + words(commandNames()) + `
+  local off=0
+  local -a lst
+  if [[ $words[2] == --list ]] && (( CURRENT > 3 )); then
+    off=2
+    lst=(--list $words[3])
+  fi
+  if [[ $words[2] == --list ]] && (( CURRENT == 3 )); then
+    local -a names
+    names=(${(f)"$("${words[1]}" ` + listsCommand + ` 2>/dev/null)"})
+    compadd -a names
     return
   fi
-  case "${words[2]}" in
+  if (( CURRENT - off == 2 )); then
+    compadd -- ` + words(commandNames()) + `
+    if (( off == 0 )); then
+      compadd -- --list
+    fi
+    return
+  fi
+  case "${words[2+off]}" in
 `)
 	arms(&b, func(c command) string {
 		var s string
@@ -375,10 +416,10 @@ _todo() {
 			s += "      compadd -- " + words(c.flags) + "\n"
 		}
 		if len(argWords(c)) > 0 {
-			s += "      if (( CURRENT == 3 )); then\n        compadd -- " + words(argWords(c)) + "\n      fi\n"
+			s += "      if (( CURRENT - off == 3 )); then\n        compadd -- " + words(argWords(c)) + "\n      fi\n"
 		}
 		if c.ids {
-			s += "      if (( CURRENT == 3 )); then\n        _todo_ids" + idsArg(c) + "\n      fi\n"
+			s += "      if (( CURRENT - off == 3 )); then\n        _todo_ids" + idsArg(c) + "\n      fi\n"
 		}
 		if len(c.idArgs) > 0 {
 			s += "      if (( CURRENT == 4 )); then\n        compadd -- " + words(c.idArgs) + "\n      fi\n"
@@ -399,8 +440,39 @@ fi
 func fishScript() string {
 	var b strings.Builder
 	b.WriteString("# fish completion for todo\ncomplete -c todo -f\n")
-	b.WriteString("function __todo_ids\n    command (commandline -opc)[1] " + idsCommand + " $argv 2>/dev/null\nend\n")
-	b.WriteString("complete -c todo -n __fish_use_subcommand -a '" + words(commandNames()) + "'\n")
+	b.WriteString(`function __todo_tokens
+    set -l t (commandline -opc)[2..-1]
+    if test "$t[1]" = --list
+        set t $t[3..-1]
+    end
+    printf '%s\n' $t
+end
+function __todo_listarg
+    set -l t (commandline -opc)[2..-1]
+    test "$t[1]" = --list; and echo --list $t[2]
+end
+function __todo_ids
+    command (commandline -opc)[1] (__todo_listarg) ` + idsCommand + ` $argv 2>/dev/null
+end
+function __todo_use_subcommand
+    set -l t (commandline -opc)[2..-1]
+    if test "$t[1]" = --list
+        test (count $t) -ge 2; or return 1
+        set t $t[3..-1]
+    end
+    test (count $t) -eq 0
+end
+function __todo_wants_list
+    set -l t (commandline -opc)[2..-1]
+    test "$t[1]" = --list; and test (count $t) -eq 1
+end
+function __todo_lists
+    command (commandline -opc)[1] ` + listsCommand + ` 2>/dev/null
+end
+`)
+	b.WriteString("complete -c todo -n __todo_use_subcommand -a '" + words(commandNames()) + "'\n")
+	b.WriteString("complete -c todo -n __todo_use_subcommand -a '--list'\n")
+	b.WriteString("complete -c todo -n __todo_wants_list -x -a '(__todo_lists)'\n")
 	for _, c := range commands {
 		cond := "__fish_seen_subcommand_from " + c.name
 		for _, f := range c.flags {
@@ -411,7 +483,7 @@ func fishScript() string {
 			b.WriteString("\n")
 		}
 		if c.cmdArg {
-			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 2' -a '" + words(argWords(c)) + "'\n")
+			b.WriteString("complete -c todo -n '" + cond + "; and test (count (__todo_tokens)) -eq 1' -a '" + words(argWords(c)) + "'\n")
 		} else if len(argWords(c)) > 0 {
 			b.WriteString("complete -c todo -n '" + cond + "; and not __fish_seen_subcommand_from " +
 				words(argWords(c)) + "' -a '" + words(argWords(c)) + "'\n")
@@ -420,7 +492,7 @@ func fishScript() string {
 			b.WriteString("complete -c todo -n '" + cond + "' -F\n")
 		}
 		if c.ids {
-			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 2' -a '(__todo_ids" + idsArg(c) + ")'\n")
+			b.WriteString("complete -c todo -n '" + cond + "; and test (count (__todo_tokens)) -eq 1' -a '(__todo_ids" + idsArg(c) + ")'\n")
 		}
 		if len(c.idArgs) > 0 {
 			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 3' -a '" + words(c.idArgs) + "'\n")
