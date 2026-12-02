@@ -2010,3 +2010,38 @@ func pagingView(t *testing.T, m Model) string {
 	m, _ = press(t, m, ch('?'))
 	return m.View().Content
 }
+
+// TestLargeListMiddle moves the cursor to the middle of a list of 100000
+// tasks and checks that the view shows only the rows of the screen around it.
+func TestLargeListMiddle(t *testing.T) {
+	const n = 100000
+	l := &todo.List{}
+	for i := range n {
+		if _, err := l.Add(fmt.Sprintf("task number %d", i+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := New(l, filepath.Join(t.TempDir(), "todo.json"))
+	m = withSize(m, 80, 24)
+	m = moveToMiddle(t, m, n)
+	if m.cursor > n/2 || m.cursor < n/2-12 {
+		t.Fatalf("cursor = %d", m.cursor)
+	}
+	if m.top > m.cursor || m.top < m.cursor-22 {
+		t.Fatalf("top = %d, cursor = %d", m.top, m.cursor)
+	}
+	view := m.View().Content
+	lines := strings.Split(strings.TrimSuffix(view, "\n"), "\n")
+	if len(lines) != 24 {
+		t.Fatalf("%d lines, want 24: %q", len(lines), view)
+	}
+	if want := fmt.Sprintf("↑ %d more", m.top); lines[0] != want {
+		t.Fatalf("first line = %q, want %q", lines[0], want)
+	}
+	if !strings.Contains(view, fmt.Sprintf("> %d  [ ] ", m.cursor+1)) {
+		t.Fatalf("cursor row missing: %q", view)
+	}
+	if strings.Contains(view, "task number 1\n") {
+		t.Fatalf("first task is drawn: %q", view)
+	}
+}
