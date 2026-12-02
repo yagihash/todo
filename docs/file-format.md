@@ -230,6 +230,13 @@ line with `\n`.
   a second line. Notes are not written. Dates of creation and completion are not
   written, as they are not kept.
 
+`md` and `todotxt` write the text as is after `Safe` (which only replaces
+control and invisible characters), so it is not escaped. A text that starts with `x ` or `(A) `, or that
+holds ` +word`, ` @word`, a `key:value` word or markdown characters, is read
+back as markup (a done mark, a priority, a tag, a due date, and so on) by
+a todo.txt or markdown reader, including `todo.Import`. `json` and `csv` write
+the text and the notes without `Safe`; quoting is left to the encoder.
+
 ## Named lists
 
 Next to the default save file there can be named lists, one file each, in the
