@@ -137,6 +137,8 @@ The IDs are read by running `todo` itself, so `todo` must be found in `PATH`.
 - `d`: remove the task under the cursor. The screen asks `remove 3 "text"? y to confirm`; `y` removes it, any other key cancels.
 - `q` or ctrl+c: quit.
 
+Each row has a one-cell column for the priority between the done box and the text: `!` for high, `.` for low and a space for normal. The TUI only shows it; it does not change or sort by priority.
+
 In the input line of `a` and `e`, backspace deletes the last character, enter
 confirms and esc cancels. An empty text is refused. Control characters are not
 accepted or shown.
