@@ -163,7 +163,7 @@ func TestLoadNote(t *testing.T) {
 // checkTasks is what Load runs on the tasks it read; a Go string can hold
 // invalid UTF-8 even though encoding/json repairs it while reading.
 func TestCheckTasksInvalidNote(t *testing.T) {
-	_, err := checkTasks("f.json", []Task{{ID: 7, Text: "a", Note: "a\xff"}})
+	_, err := checkTasks("f.json", "", []Task{{ID: 7, Text: "a", Note: "a\xff"}})
 	if !errors.Is(err, ErrInvalidFile) || !strings.Contains(err.Error(), "f.json") || !strings.Contains(err.Error(), "task 7") {
 		t.Errorf("err = %v", err)
 	}
