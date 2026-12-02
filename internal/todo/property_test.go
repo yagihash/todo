@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -51,11 +52,11 @@ func propRun(seed uint64, path string, save bool) error {
 			return fmt.Errorf("%s: %v", where, problem)
 		}
 
-		if failed && (!slices.Equal(l.Tasks(), before.Tasks()) || l.nextID != before.nextID) {
+		if failed && (!tasksEqual(l.Tasks(), before.Tasks()) || l.nextID != before.nextID) {
 			return fmt.Errorf("%s: failed but changed the list: before %v/%d, after %v/%d",
 				where, before.Tasks(), before.nextID, l.Tasks(), l.nextID)
 		}
-		if got := l.Tasks(); !slices.Equal(got, model) {
+		if got := l.Tasks(); !tasksEqual(got, model) {
 			return fmt.Errorf("%s: tasks %v differ from the model %v", where, got, model)
 		}
 		seen := map[int]bool{}
@@ -92,7 +93,7 @@ func propRoundTrip(l *List, path string) error {
 	if err != nil {
 		return fmt.Errorf("load: %v", err)
 	}
-	if !slices.Equal(got.Tasks(), l.Tasks()) {
+	if !tasksEqual(got.Tasks(), l.Tasks()) {
 		return fmt.Errorf("load gave %v, saved %v", got.Tasks(), l.Tasks())
 	}
 	if got.nextID != l.nextID {
@@ -179,4 +180,10 @@ func propApply(rng *rand.Rand, l *List, model *[]Task, maxGiven *int) (desc stri
 		problem = fmt.Errorf("failed: %v", err)
 	}
 	return desc, err != nil, problem
+}
+
+// tasksEqual reports whether a and b hold the same tasks. Task has a slice
+// field, so slices.Equal cannot compare it.
+func tasksEqual(a, b []Task) bool {
+	return slices.EqualFunc(a, b, func(x, y Task) bool { return reflect.DeepEqual(x, y) })
 }
