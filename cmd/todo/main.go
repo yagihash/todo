@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -248,7 +248,7 @@ func move(args []string, stdout, stderr io.Writer, path string) int {
 		if t, err = l.Move(id, pos); err != nil {
 			return err
 		}
-		if slices.Equal(before, l.Tasks()) {
+		if reflect.DeepEqual(before, l.Tasks()) {
 			return errUnchanged // already there: do not rewrite the file
 		}
 		return nil

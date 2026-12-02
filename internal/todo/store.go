@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 )
 
 // EnvFile is the environment variable that overrides the default file path.
@@ -30,7 +31,8 @@ func DefaultPath() (string, error) {
 // ErrInvalidFile is wrapped by the error Load returns when the file is valid
 // JSON but breaks the rules: it is neither a list of tasks nor an object with
 // "next_id" and "tasks", task IDs are not positive and unique, or next_id is
-// not greater than every task ID.
+// not greater than every task ID, or a task has an invalid or duplicated tag
+// or more than MaxTags tags.
 var ErrInvalidFile = errors.New("invalid todo file")
 
 // fileData is the file format: the counter and the tasks.
@@ -85,6 +87,14 @@ func load(path, target string) (*List, error) {
 			return nil, err
 		}
 	}
+	for i := range fd.Tasks {
+		// Keep the tags sorted, as Tag does, and an empty list as none.
+		if len(fd.Tasks[i].Tags) == 0 {
+			fd.Tasks[i].Tags = nil
+		} else {
+			sort.Strings(fd.Tasks[i].Tags)
+		}
+	}
 	return &List{tasks: fd.Tasks, nextID: counter}, nil
 }
 
@@ -129,9 +139,31 @@ func checkTasks(path string, tasks []Task) (int, error) {
 			return 0, fmt.Errorf("%s: task %d: duplicate ID %d (same as task %d): %w", path, i+1, t.ID, prev, ErrInvalidFile)
 		}
 		first[t.ID] = i + 1
+		if err := checkFileTags(path, t); err != nil {
+			return 0, err
+		}
 		maxID = max(maxID, t.ID)
 	}
 	return maxID, nil
+}
+
+// checkFileTags checks the tags of a task read from the file: valid, no
+// duplicates, at most MaxTags. The file is never repaired.
+func checkFileTags(path string, t Task) error {
+	if len(t.Tags) > MaxTags {
+		return fmt.Errorf("%s: task %d: %d tags, at most %d: %w", path, t.ID, len(t.Tags), MaxTags, ErrInvalidFile)
+	}
+	seen := make(map[string]bool, len(t.Tags))
+	for _, tag := range t.Tags {
+		if err := checkTag(tag, tag); err != nil {
+			return fmt.Errorf("%s: task %d: %w: %w", path, t.ID, err, ErrInvalidFile)
+		}
+		if seen[tag] {
+			return fmt.Errorf("%s: task %d: duplicate tag %q: %w", path, t.ID, tag, ErrInvalidFile)
+		}
+		seen[tag] = true
+	}
+	return nil
 }
 
 // counterFor checks next_id against the largest task ID and returns the value
