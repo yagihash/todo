@@ -32,6 +32,10 @@ var keyList = []string{
 	"k, up         move the cursor up",
 	"J             move the task down",
 	"K             move the task up",
+	"ctrl+d        half a page down",
+	"ctrl+u        half a page up",
+	"g             go to the first task",
+	"G             go to the last task",
 	"space         toggle done",
 	"enter         show or hide the note",
 	"a             add a task",
@@ -193,6 +197,14 @@ func (m Model) updateList(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.cursor > 0 {
 			m.cursor--
 		}
+	case "ctrl+d":
+		m.cursor = min(m.cursor+m.half(), max(n-1, 0))
+	case "ctrl+u":
+		m.cursor = max(m.cursor-m.half(), 0)
+	case "g":
+		m.cursor = 0
+	case "G", "shift+g":
+		m.cursor = max(n-1, 0)
 	case "K", "shift+k", "J", "shift+j":
 		if filtered {
 			m.message = moveOffMessage
@@ -498,6 +510,12 @@ func (m Model) rows() int {
 		return -1
 	}
 	return max(m.height-m.fixedLines(), 0)
+}
+
+// half is the number of tasks ctrl+d and ctrl+u move by: half the lines of the
+// list, and at least 1 (also when the height is not known).
+func (m Model) half() int {
+	return max(m.rows()/2, 1)
 }
 
 // noteIndent is put before each line of a note.
