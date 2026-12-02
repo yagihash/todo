@@ -95,6 +95,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return ids(args[1:], stdout, path)
 	case "help":
 		return help(args[1:], stdout, stderr)
+	case "version":
+		return versionCmd(args[1:], stdout, stderr)
 	case "man":
 		if len(args) != 1 {
 			fmt.Fprintln(stderr, "todo: man: expected no arguments")
