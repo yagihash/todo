@@ -41,6 +41,9 @@ type Task struct {
 	// Note is free text that may hold several lines ("\n" ends a line). ""
 	// is no note and is saved without the field. Use SetNote to change it.
 	Note string `json:"note,omitempty"`
+	// Due is the due date, saved as "YYYY-MM-DD"; the zero Date is none and is
+	// saved without the field. Use SetDue to change it.
+	Due Date `json:"due,omitzero"`
 }
 
 // clone returns the task with a copy of its tags.
