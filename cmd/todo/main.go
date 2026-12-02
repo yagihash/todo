@@ -62,6 +62,10 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return tagCmd("tag", args[1:], stdout, stderr, path)
 	case "untag":
 		return tagCmd("untag", args[1:], stdout, stderr, path)
+	case "note":
+		return noteCmd(args[1:], stdout, stderr, path)
+	case "show":
+		return show(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
@@ -420,4 +424,110 @@ func oneLine(text string) string {
 		rs = append(rs[:idTextWidth-1], '…')
 	}
 	return string(rs)
+}
+
+// stdin is where note reads the note from without --text. Tests replace it.
+var stdin io.Reader = os.Stdin
+
+// noteReadSlack is how much more than MaxNoteLen note reads from standard
+// input, so that trailing newlines do not count against the limit.
+const noteReadSlack = 4096
+
+// noteCmd runs note: todo note ID [--text TEXT]. Without --text the note is
+// read from standard input up to EOF; an empty TEXT clears the note. A missing
+// ID, an ID that is not a number or an unknown flag is a usage error (exit 2).
+func noteCmd(args []string, stdout, stderr io.Writer, path string) int {
+	usageErr := func(err error) int {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	var idArg string
+	var text string
+	haveText, haveID := false, false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--text":
+			if i+1 >= len(args) {
+				return usageErr(fmt.Errorf("note: --text needs a value"))
+			}
+			i++
+			text, haveText = args[i], true
+		case strings.HasPrefix(a, "--text="):
+			text, haveText = strings.TrimPrefix(a, "--text="), true
+		case strings.HasPrefix(a, "-"):
+			return usageErr(fmt.Errorf("note: unknown flag %q", a))
+		case haveID:
+			return usageErr(fmt.Errorf("note: unexpected argument %q", a))
+		default:
+			idArg, haveID = a, true
+		}
+	}
+	if !haveID {
+		return usageErr(fmt.Errorf("note: expected an ID"))
+	}
+	id, err := strconv.Atoi(idArg)
+	if err != nil {
+		return usageErr(fmt.Errorf("note: invalid ID %q", idArg))
+	}
+	if !haveText {
+		limit := int64(todo.MaxNoteLen + noteReadSlack)
+		b, err := io.ReadAll(io.LimitReader(stdin, limit+1))
+		if err != nil {
+			return fail(stderr, fmt.Errorf("note: reading standard input: %w", err))
+		}
+		if int64(len(b)) > limit {
+			return fail(stderr, fmt.Errorf("note: the note is longer than %d bytes: %w", todo.MaxNoteLen, todo.ErrNoteTooLong))
+		}
+		text = string(b)
+	}
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		t, err = l.SetNote(id, text)
+		return err
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if t.Note == "" {
+		fmt.Fprintf(stdout, "cleared the note of task %d\n", t.ID)
+	} else {
+		fmt.Fprintf(stdout, "saved the note of task %d\n", t.ID)
+	}
+	return 0
+}
+
+// show prints a task as list does, then its note, each line indented by 4
+// spaces.
+func show(args []string, stdout, stderr io.Writer, path string) int {
+	usageErr := func(err error) int {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	if len(args) != 1 {
+		return usageErr(fmt.Errorf("show: expected exactly one ID"))
+	}
+	id, err := strconv.Atoi(args[0])
+	if err != nil {
+		return usageErr(fmt.Errorf("show: invalid ID %q", args[0]))
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	for _, t := range l.Tasks() {
+		if t.ID != id {
+			continue
+		}
+		fmt.Fprintln(stdout, formatListLine(t, 0))
+		if t.Note != "" {
+			for _, line := range strings.Split(t.Note, "\n") {
+				fmt.Fprintln(stdout, "    "+todo.Safe(line))
+			}
+		}
+		return 0
+	}
+	return fail(stderr, fmt.Errorf("task %d: %w", id, todo.ErrNotFound))
 }
