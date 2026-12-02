@@ -107,6 +107,16 @@ var commands = []command{
 		flags:    []string{"--format"},
 		flagVals: map[string][]string{"--format": todo.ExportFormats},
 	},
+	{
+		name:     "backup",
+		synopsis: "backup [--list]",
+		desc: []string{
+			"copy the save file to <file>.YYYYMMDD-HHMMSS.bak and print its path (the 10 newest are kept);",
+			"--list shows the backups, newest first, with their dates",
+		},
+		flags: []string{"--list"},
+	},
+	{name: "restore-backup", synopsis: "restore-backup FILE", desc: []string{"replace the save file with a backup"}},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "help", synopsis: "help [COMMAND]", desc: []string{"show the usage, or the help of one command"}, cmdArg: true},
 	{name: "version", synopsis: "version", desc: []string{"print the version of todo"}},

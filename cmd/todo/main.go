@@ -92,6 +92,10 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return stats(args[1:], stdout, stderr, path)
 	case "export":
 		return exportCmd(args[1:], stdout, stderr, path)
+	case "backup":
+		return backupCmd(args[1:], stdout, stderr, path)
+	case "restore-backup":
+		return restoreBackupCmd(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
@@ -1111,6 +1115,51 @@ func exportCmd(args []string, stdout, stderr io.Writer, path string) int {
 		return fail(stderr, err)
 	}
 	if _, err := stdout.Write(buf.Bytes()); err != nil {
+		return fail(stderr, err)
+	}
+	return 0
+}
+
+// backupCmd copies the save file to a backup named with the current time and
+// prints its path; with --list it prints the existing backups instead, newest
+// first. Other arguments are a usage error.
+func backupCmd(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) > 1 || (len(args) == 1 && args[0] != "--list") {
+		return usageFail(stderr, fmt.Sprintf("backup: unexpected argument %q", args[len(args)-1]))
+	}
+	if len(args) == 1 {
+		list, err := todo.Backups(path)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		for _, b := range list {
+			fmt.Fprintf(stdout, "%s  %s\n", b.Time.Format("2006-01-02 15:04:05"), todo.Safe(b.Path))
+		}
+		return 0
+	}
+	dest, err := todo.Backup(path, now())
+	if err != nil {
+		if dest == "" {
+			return fail(stderr, err)
+		}
+		// The backup exists; only removing an old one failed.
+		fmt.Fprintln(stdout, todo.Safe(dest))
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, todo.Safe(dest))
+	return 0
+}
+
+// restoreBackupCmd replaces the save file with the backup named by the
+// argument. A missing or an extra argument is a usage error.
+func restoreBackupCmd(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) == 0 {
+		return usageFail(stderr, "restore-backup: missing FILE")
+	}
+	if len(args) > 1 {
+		return usageFail(stderr, fmt.Sprintf("restore-backup: unexpected argument %q", args[1]))
+	}
+	if err := todo.RestoreBackup(path, args[0]); err != nil {
 		return fail(stderr, err)
 	}
 	return 0
