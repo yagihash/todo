@@ -377,6 +377,56 @@ func TestListFilters(t *testing.T) {
 	}
 }
 
+func TestListTags(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for _, a := range []string{"a", "b", "c", "d"} {
+		if code, _, e := runCmd(t, path, "add", a); code != 0 {
+			t.Fatal(code, e)
+		}
+	}
+	for _, c := range [][]string{{"tag", "1", "work"}, {"tag", "2", "work", "home"}, {"tag", "3", "home"}, {"done", "2"}} {
+		if code, _, e := runCmd(t, path, c...); code != 0 {
+			t.Fatal(c, code, e)
+		}
+	}
+
+	const (
+		work = "1  [ ] a #work\n2  [x] b #home #work\n"
+		home = "2  [x] b #home #work\n3  [ ] c #home\n"
+	)
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"all tasks show their tags", []string{}, work + "3  [ ] c #home\n4  [ ] d\n4 tasks, 1 done\n"},
+		{"tag", []string{"--tag", "work"}, work + "2 tasks, 1 done\n"},
+		{"tag with equals", []string{"--tag=work"}, work + "2 tasks, 1 done\n"},
+		{"tag with hash", []string{"--tag", "#home"}, home + "2 tasks, 1 done\n"},
+		{"tag and open", []string{"--tag", "work", "--open"}, "1  [ ] a #work\n"},
+		{"tag and done", []string{"--tag", "work", "--done"}, "2  [x] b #home #work\n"},
+		{"tag and no-summary", []string{"--tag", "home", "--no-summary"}, home},
+		{"tag, open and no-summary", []string{"--no-summary", "--open", "--tag=home"}, "3  [ ] c #home\n"},
+		{"two tags must both be there", []string{"--tag", "work", "--tag", "home"}, "2  [x] b #home #work\n1 task, 1 done\n"},
+		{"unused tag", []string{"--tag", "none"}, ""},
+	}
+	for _, tt := range tests {
+		code, out, e := runCmd(t, path, append([]string{"list"}, tt.args...)...)
+		if code != 0 || out != tt.want || e != "" {
+			t.Errorf("%s: list %v: code=%d out=%q err=%q; want 0 %q and no error", tt.name, tt.args, code, out, e, tt.want)
+		}
+	}
+
+	for _, args := range [][]string{
+		{"--tag"}, {"--open", "--tag"}, {"--tag", "Bad_Tag"}, {"--tag="}, {"--tag", ""}, {"--tag=UPPER"}, {"--tag", "-x"}, {"--tag", "a b"},
+	} {
+		code, out, e := runCmd(t, path, append([]string{"list"}, args...)...)
+		if code != 2 || out != "" || strings.Count(e, "todo: list:") != 1 || !strings.Contains(e, "usage:") {
+			t.Errorf("list %v: code=%d out=%q err=%q; want 2, no output and one usage error", args, code, out, e)
+		}
+	}
+}
+
 func TestListAlignsIDs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "todos.json")
 	for i := 1; i <= 10; i++ {
@@ -804,7 +854,7 @@ func TestFind(t *testing.T) {
 		{"several words are ANDed", []string{"milk", "buy"}, "1  [x] Buy Milk\n"},
 		{"upper against lower", []string{"BUY", "MILK"}, "1  [x] Buy Milk\n"},
 		{"lower against upper", []string{"buy", "milk"}, "1  [x] Buy Milk\n"},
-		{"list order, priority and tags", []string{"milk"}, "1   [x] Buy Milk\n3  ![ ] milk the cow #farm\n"},
+		{"list order, priority and tags", []string{"milk"}, "1  [x] Buy Milk\n3 ![ ] milk the cow #farm\n"},
 		{"hiragana", []string{"ひらがな"}, "4  [ ] ひらがなのメモ\n"},
 		{"katakana", []string{"カタカナ"}, "5  [ ] カタカナのメモ\n"},
 		{"kanji", []string{"漢字"}, "6  [ ] 漢字を書く\n"},
@@ -815,10 +865,6 @@ func TestFind(t *testing.T) {
 		code, out, e := runCmd(t, path, append([]string{"find"}, tt.args...)...)
 		if code != 0 || e != "" {
 			t.Errorf("%s: code %d, stderr %q", tt.name, code, e)
-		}
-		if tt.name == "list order, priority and tags" {
-			// the ID column is as wide as the widest ID shown (3)
-			tt.want = "1  [x] Buy Milk\n3 ![ ] milk the cow #farm\n"
 		}
 		if out != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, out, tt.want)

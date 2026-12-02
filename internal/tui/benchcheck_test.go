@@ -6,6 +6,8 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"github.com/yagihash/todo/internal/benchutil"
 )
 
 // benchSlowdown is how many times slower than the baseline a result must be
@@ -66,14 +68,22 @@ func TestBenchBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	results := map[string]float64{}
-	for _, n := range viewSizes {
+	for _, n := range benchutil.Sizes {
 		for _, middle := range []bool{false, true} {
 			name := fmt.Sprintf("View/n=%d", n)
 			if middle {
 				name += "/middle"
 			}
 			r := testing.Benchmark(viewBench(n, middle))
+			if r.N == 0 {
+				t.Fatalf("benchmark %s did not run", name)
+			}
 			results[name] = float64(r.T.Nanoseconds()) / float64(r.N)
+		}
+	}
+	for name := range baseline {
+		if _, ok := results[name]; !ok {
+			t.Errorf("baseline key %q matches no benchmark", name)
 		}
 	}
 	lines := benchRegressions(baseline, results)
