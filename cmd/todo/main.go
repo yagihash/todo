@@ -62,6 +62,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return tagCmd("tag", args[1:], stdout, stderr, path)
 	case "untag":
 		return tagCmd("untag", args[1:], stdout, stderr, path)
+	case "prio":
+		return prio(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
@@ -86,13 +88,40 @@ func formatWidth(t todo.Task, width int) string {
 }
 
 // formatListLine formats a task for list: formatWidth followed by its tags as
-// " #a #b".
+// " #a #b". The second space between the ID and the checkbox is the priority
+// mark: "!" for high, "." for low, a space for normal.
 func formatListLine(t todo.Task, width int) string {
 	s := formatWidth(t, width)
+	if m := prioMark(t.Priority); m != " " {
+		i := strings.Index(s, "  [")
+		s = s[:i+1] + m + s[i+2:]
+	}
 	for _, tag := range t.Tags {
 		s += " #" + tag
 	}
 	return s
+}
+
+// prioMark returns the mark of list for a priority.
+func prioMark(p string) string {
+	switch p {
+	case todo.PriorityHigh:
+		return "!"
+	case todo.PriorityLow:
+		return "."
+	}
+	return " "
+}
+
+// prioRank orders priorities for --sort prio: high, normal, low.
+func prioRank(p string) int {
+	switch p {
+	case todo.PriorityHigh:
+		return 0
+	case todo.PriorityLow:
+		return 2
+	}
+	return 1
 }
 
 // idWidth returns the number of digits of the largest ID in tasks.
@@ -130,6 +159,8 @@ func add(args []string, stdout, stderr io.Writer, path string) int {
 func list(args []string, stdout, stderr io.Writer, path string) int {
 	var open, doneOnly, noSummary bool
 	var tags []string
+	var prioFilter string
+	var sortPrio bool
 	usageErr := func(err error) int {
 		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
 		fmt.Fprint(stderr, usage)
@@ -142,6 +173,21 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 		}
 		tags = append(tags, tag)
 		return nil
+	}
+	setListOpt := func(name, v string) error {
+		if name == "--sort" {
+			if v != "prio" {
+				return fmt.Errorf("list: --sort %q: use prio", v)
+			}
+			sortPrio = true
+			return nil
+		}
+		switch v {
+		case todo.PriorityHigh, todo.PriorityNormal, todo.PriorityLow:
+			prioFilter = v
+			return nil
+		}
+		return fmt.Errorf("list: --prio %q: use high, normal or low", v)
 	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -163,6 +209,19 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 		case strings.HasPrefix(a, "--tag="):
 			if err := addTag(strings.TrimPrefix(a, "--tag=")); err != nil {
 				return usageErr(fmt.Errorf("list: %w", err))
+			}
+		case a == "--prio" || a == "--sort":
+			if i+1 >= len(args) {
+				return usageErr(fmt.Errorf("list: %s needs a value", a))
+			}
+			i++
+			if err := setListOpt(a, args[i]); err != nil {
+				return usageErr(err)
+			}
+		case strings.HasPrefix(a, "--prio=") || strings.HasPrefix(a, "--sort="):
+			name, v, _ := strings.Cut(a, "=")
+			if err := setListOpt(name, v); err != nil {
+				return usageErr(err)
 			}
 		case strings.HasPrefix(a, "-"):
 			return fail(stderr, fmt.Errorf("list: unknown flag %q", a))
@@ -186,6 +245,20 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 			}
 		}
 		tasks = shown
+	}
+	if prioFilter != "" {
+		var shown []todo.Task
+		for _, t := range tasks {
+			if prioMark(t.Priority) == prioMark(prioFilter) {
+				shown = append(shown, t)
+			}
+		}
+		tasks = shown
+	}
+	if sortPrio {
+		slices.SortStableFunc(tasks, func(a, b todo.Task) int {
+			return prioRank(a.Priority) - prioRank(b.Priority)
+		})
 	}
 	if open || doneOnly {
 		var shown []todo.Task
@@ -311,6 +384,32 @@ func tagCmd(name string, args []string, stdout, stderr io.Writer, path string) i
 		} else {
 			t, err = l.Untag(id, args[1:]...)
 		}
+		return err
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, format(t))
+	return 0
+}
+
+// prio sets the priority of a task: prio ID high|normal|low. A missing
+// argument or an ID that is not a number is a usage error (exit 2).
+func prio(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) != 2 {
+		fmt.Fprintln(stderr, "todo: prio: expected an ID and high, normal or low")
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	id, err := strconv.Atoi(args[0])
+	if err != nil {
+		fmt.Fprintf(stderr, "todo: prio: invalid ID %q\n", todo.Safe(args[0]))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		t, err = l.SetPriority(id, args[1])
 		return err
 	})
 	if err != nil {
