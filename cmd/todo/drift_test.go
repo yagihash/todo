@@ -74,7 +74,7 @@ func programSurface(t *testing.T) (cmds, flags []string) {
 		return true
 	})
 	// The hidden helper and its --help are not meant for people.
-	cmds = slices.DeleteFunc(cmds, func(s string) bool { return s == idsCommand })
+	cmds = slices.DeleteFunc(cmds, func(s string) bool { return s == idsCommand || s == listsCommand })
 	flags = slices.DeleteFunc(flags, func(s string) bool { return s == "--help" })
 	if len(cmds) == 0 {
 		t.Fatal("found no commands in run")
@@ -102,7 +102,7 @@ type offered struct {
 var (
 	reWords = regexp.MustCompile(`(?:compgen -W "|compadd -- )([^"\n]*)`)
 	reArm   = regexp.MustCompile(`(?m)^    (\w+)\)\n((?:      .*\n)*?)      ;;`)
-	reFishC = regexp.MustCompile(`__fish_use_subcommand -a '([^']*)'`)
+	reFishC = regexp.MustCompile(`__todo_use_subcommand -a '([^']*)'`)
 	reFishF = regexp.MustCompile(`__fish_seen_subcommand_from (\w+)' -l (\S+)`)
 )
 
