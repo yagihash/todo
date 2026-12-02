@@ -1,0 +1,175 @@
+# The save file format
+
+`todo` keeps the list in one JSON file: `todo/todos.json` under the user config
+directory (`os.UserConfigDir`), or the file named by `TODO_FILE`. This page
+describes what `internal/todo/store.go` reads and writes. The file is
+written by `todo`; edit it by hand only when no `todo` is running, because a
+file that breaks the rules below is an error and is never repaired.
+
+## Example
+
+This file loads with `todo list` (the example was checked with
+`TODO_FILE=example.json todo list`):
+
+```json
+{
+  "next_id": 9,
+  "tasks": [
+    {
+      "id": 2,
+      "text": "walk the dog",
+      "done": false,
+      "tags": [
+        "home",
+        "pets"
+      ]
+    },
+    {
+      "id": 3,
+      "text": "pay rent",
+      "done": false,
+      "tags": [
+        "money"
+      ],
+      "priority": "high",
+      "due": "2026-12-01"
+    },
+    {
+      "id": 4,
+      "text": "write report",
+      "done": false,
+      "note": "draft for Monday\nsend it to the team",
+      "due": "2026-12-09"
+    },
+    {
+      "id": 5,
+      "text": "water plants",
+      "done": true,
+      "priority": "low"
+    }
+  ],
+  "archived": [
+    {
+      "id": 1,
+      "text": "buy milk",
+      "done": true
+    }
+  ],
+  "trash": [
+    {
+      "id": 7,
+      "text": "old idea",
+      "done": false,
+      "removed_at": "2026-12-01T09:30:00Z"
+    }
+  ]
+}
+```
+
+`todo list` prints:
+
+```console
+$ todo list
+2  [ ] walk the dog #home #pets
+3 ![ ] pay rent (due 2026-12-01 OVERDUE) #money
+4  [ ] write report (due 2026-12-09)
+5 .[x] water plants
+4 tasks, 1 done
+```
+
+(`OVERDUE` depends on the day it is run. A trashed task is dropped when it was
+removed 30 days or more ago, so the `trash` entry above is gone after
+2026-12-31 and the file still loads.)
+
+## Top level
+
+The file is a JSON object:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `next_id` | number | The ID the next new task gets. Always written. Required in an object: it must be positive, at most 2147483647, and greater than every task ID in `tasks`, `archived` and `trash`. |
+| `tasks` | array of tasks | The open and done tasks, in the order of the list (the order `todo list` shows, as changed by `todo move`). IDs need not increase. Always written, as `[]` when empty. |
+| `archived` | array of tasks | Tasks moved by `todo archive`, in the order they were archived. Omitted when empty. |
+| `trash` | array of trashed tasks | Tasks removed with `todo remove`. Omitted when empty. `todo trash` shows them oldest removal first, whatever the order in the file. |
+
+## Task
+
+Each element of `tasks` and `archived` is an object:
+
+| Field | Type | Omitted when | Notes |
+| --- | --- | --- | --- |
+| `id` | number | never | Positive, at most 2147483646, unique across `tasks`, `archived` and `trash`. |
+| `text` | string | never | Not empty after trimming; at most 200 characters when added or edited (a longer text in a file still loads). |
+| `done` | boolean | never | |
+| `tags` | array of strings | the task has no tags | Sorted, no duplicates, at most 10. Each tag is 1 to 32 characters of lowercase letters, digits and `-`, not starting or ending with `-`. |
+| `priority` | string | the priority is normal | `"high"` or `"low"`. `"normal"` is also accepted on read and kept as no priority. Any other value is an error. |
+| `note` | string | there is no note | Valid UTF-8, at most 4096 bytes; lines are separated by `\n`. |
+| `due` | string | there is no due date | A date as `YYYY-MM-DD`. |
+
+Tags that are in the wrong order are sorted on load, and an empty `tags` array
+is read as no tags.
+
+An element of `trash` is a task with one more field:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `removed_at` | string | When the task was removed, as an RFC 3339 time (`2026-12-01T09:30:00Z`). The task is dropped from the trash 30 days after it. |
+
+## Dates
+
+A due date is a JSON string `YYYY-MM-DD`: a calendar day with no time and no
+time zone (`todo` compares it with today in the local time zone). A day that
+does not exist (`2026-02-30`) or any other form is an error that names the
+task; `null` is read as no due date. `removed_at` is the only time of day in
+the file.
+
+## Older formats
+
+- A file that is a plain JSON array of tasks (the first format) is still read.
+  It has no `next_id`: new tasks get IDs after the largest one in the file. The
+  first save writes the object format.
+- An object without `archived` or `trash` has an empty archive and trash.
+- Tasks without `tags`, `priority`, `note` or `due` have none of them.
+
+A file that is valid JSON but neither an array nor an object, or that breaks a
+rule above, is an error naming the file. A missing file is an empty list.
+
+## IDs are never reused
+
+`next_id` is the counter. `todo add` gives it out and adds one, and `todo`
+saves it, so the ID of a task that was removed, purged, expired from the trash
+or archived is not given to a new task, also across runs. Archived and trashed
+tasks keep their IDs; an ID must be unique across `tasks`, `archived` and
+`trash` together, and `next_id` must be greater than all of them. The largest
+ID is 2147483646; after that `todo add` fails.
+
+## The lock file
+
+Commands that change the list take an exclusive lock (`flock`) on a file named
+like the list with `.lock` added (`todos.json.lock`), in the same directory, for
+the whole read, change and save. The lock file is created by those commands,
+stays afterwards and is always empty; it can be removed when no `todo` is
+running. If the lock is not free after 5 seconds, the command fails and the
+file is not changed. `todo list` takes no lock. On Windows no lock is taken.
+
+## How Save writes
+
+`todo` never edits the file in place:
+
+1. The directory is created with mode 0700 if it is missing.
+2. The whole file is written to a temporary file named `.todos-*.tmp` in the
+   same directory (mode 0600), as JSON indented by two spaces and ending with a
+   newline.
+3. The temporary file is synced to disk (fsync) and closed.
+4. It is renamed over the real file, which is atomic, so a reader sees the old
+   or the new file, never half of one. If a step fails, the temporary file is
+   removed.
+5. The directory is synced so that the rename survives a crash (not on
+   Windows). If only this step fails, the new file is in place and the error
+   says so.
+
+If the file is a symbolic link, the link is followed (a chain of links to its
+end, even to a missing file, which is then created, with its directory) and the
+file at the end is replaced; the link stays a link. The temporary file and the
+lock file are next to that target, not next to the link. A loop of links is an
+error.

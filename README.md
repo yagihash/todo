@@ -11,6 +11,8 @@ go build -o todo ./cmd/todo
 
 Or run it directly: `go run ./cmd/todo list`.
 
+New to todo? [A first session, step by step](docs/tutorial.md). For what the save file holds, see [the file format](docs/file-format.md).
+
 ## Commands
 
 - `todo add TEXT...` adds a task and prints it. The text (after leading and trailing white space is trimmed) is at most 200 characters, counted as Unicode code points, not bytes or terminal cells; a longer text prints `todo: text is N characters, at most 200: text too long`, exits with 1 and leaves the file unchanged. `todo edit` has the same limit. Tasks already longer in an existing file still load and show; only a new text for them must fit. Notes and tags have their own limits.
