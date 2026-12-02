@@ -57,6 +57,10 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return edit(args[1:], stdout, stderr, path)
 	case "move":
 		return move(args[1:], stdout, stderr, path)
+	case "tag":
+		return tagCmd("tag", args[1:], stdout, stderr, path)
+	case "untag":
+		return tagCmd("untag", args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
@@ -218,6 +222,38 @@ func edit(args []string, stdout, stderr io.Writer, path string) int {
 	var t todo.Task
 	err = todo.Update(path, func(l *todo.List) (err error) {
 		t, err = l.Edit(id, strings.Join(args[1:], " "))
+		return err
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, format(t))
+	return 0
+}
+
+// tagCmd runs tag or untag: the first argument is the ID, the rest are tags.
+// A missing ID, a missing tag or an ID that is not a number is a usage error:
+// the message and the usage go to stderr and the exit code is 2.
+func tagCmd(name string, args []string, stdout, stderr io.Writer, path string) int {
+	usageErr := func(err error) int {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	if len(args) < 2 {
+		return usageErr(fmt.Errorf("%s: expected an ID and at least one tag", name))
+	}
+	id, err := strconv.Atoi(args[0])
+	if err != nil {
+		return usageErr(fmt.Errorf("%s: invalid ID %q", name, args[0]))
+	}
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		if name == "tag" {
+			t, err = l.Tag(id, args[1:]...)
+		} else {
+			t, err = l.Untag(id, args[1:]...)
+		}
 		return err
 	})
 	if err != nil {
