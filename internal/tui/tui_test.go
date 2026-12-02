@@ -1353,7 +1353,7 @@ func TestViewWidth20(t *testing.T) {
 	}
 	m, _ = press(t, m, ch('a'))
 	m = typeText(t, m, "あいうえおかきくけこさしすせそ")
-	want = "> 1  [ ]   買い物に…\n  2  [ ]   short\nadd> あいうえおかき…\n\nenter: save  esc: c…\n"
+	want = "> 1  [ ]   買い物に…\n  2  [ ]   short\nadd> …けこさしすせそ\n\nenter: save  esc: c…\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -1583,7 +1583,7 @@ func TestPriorityMarkWidth10(t *testing.T) {
 	}
 	m.list = l
 	m = withSize(m, 10, 30)
-	want := "> 1  [ ] …\n\nj/k: move…\n"
+	want := "> ! あい…\n\nj/k: move…\n"
 	got := m.View().Content
 	if got != want {
 		t.Fatalf("View = %q, want %q", got, want)
@@ -1787,7 +1787,7 @@ func TestSearchFitsWidth(t *testing.T) {
 		mm, _ = press(t, mm, enter)
 		check()
 		mm = typeText(t, mm, "x")
-		_ = mm
+		check()
 	}
 }
 
@@ -2043,5 +2043,46 @@ func TestLargeListMiddle(t *testing.T) {
 	}
 	if strings.Contains(view, "task number 1\n") {
 		t.Fatalf("first task is drawn: %q", view)
+	}
+}
+
+func TestKeysOverlayShortWindowAndFilter(t *testing.T) {
+	m, _ := newModel(t, "milk", "eggs")
+	m, _ = press(t, m, ch('/'))
+	m = typeText(t, m, "milk")
+	m, _ = press(t, m, enter)
+	m = withSize(m, 40, 6)
+	m, _ = press(t, m, ch('?'))
+	out := m.View().Content
+	if strings.Contains(out, "filter:") {
+		t.Fatalf("filter line in the overlay:\n%s", out)
+	}
+	if !strings.Contains(out, "↓ 14 more") {
+		t.Fatalf("no more-hint:\n%s", out)
+	}
+	if got := strings.Count(out, "\n"); got != 6 {
+		t.Fatalf("%d lines, want 6:\n%s", got, out)
+	}
+}
+
+func TestInputLineShowsEnd(t *testing.T) {
+	m, _ := newModel(t, "a")
+	m = withSize(m, 14, 10)
+	m, _ = press(t, m, ch('a'))
+	m = typeText(t, m, "abcdefghijklmnopqrstuvwxyz")
+	if out := m.View().Content; !strings.Contains(out, "add> …stuvwxyz\n") {
+		t.Fatalf("end of input not shown:\n%s", out)
+	}
+}
+
+func TestAddNotMatchingKeepsCursor(t *testing.T) {
+	m, _ := newModel(t, "milk", "milk bread")
+	m, _ = press(t, m, ch('/'))
+	m = typeText(t, m, "milk")
+	m, _ = press(t, m, enter, down, ch('a'))
+	m = typeText(t, m, "eggs")
+	m, _ = press(t, m, enter)
+	if m.cursor != 1 || !strings.Contains(m.message, "does not match") {
+		t.Fatalf("cursor %d, message %q", m.cursor, m.message)
 	}
 }
