@@ -137,7 +137,7 @@ func (d *diagnosis) checkIDs(sections [][]Task) {
 			seen[t.ID] = true
 			d.maxID = max(d.maxID, t.ID)
 		}
-		if _, err := checkTasks("", c); err != nil {
+		if _, err := checkTasks("", "", c); err != nil {
 			invalid = true
 		}
 	}
