@@ -40,6 +40,10 @@ func main() {
 // start finds the path of the list with defaultPath and runs the command
 // against it. An error of defaultPath is printed like any other error.
 func start(args []string, stdout, stderr io.Writer, defaultPath func() (string, error)) int {
+	// help and version never touch the list: run them before the path is looked up.
+	if len(args) > 0 && (args[0] == "help" || args[0] == "version") {
+		return run(args, stdout, stderr, "")
+	}
 	todo.AutoBackup = os.Getenv("TODO_AUTOBACKUP") == "1"
 	path, err := defaultPath()
 	if err != nil {
@@ -107,7 +111,7 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
-		return ids(args[1:], stdout, path)
+		return ids(args[1:], stdout, stderr, path)
 	case "help":
 		return help(args[1:], stdout, stderr)
 	case "version":
@@ -122,8 +126,7 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 	case "completion":
 		return completion(args[1:], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "todo: unknown command %q\n", args[0])
-		return 1
+		return unknownCommand(stderr, args[0])
 	}
 }
 
@@ -237,11 +240,6 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 	var tags []string
 	var prioFilter string
 	var sortPrio bool
-	usageErr := func(err error) int {
-		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
-		fmt.Fprint(stderr, usage)
-		return 2
-	}
 	addTag := func(v string) error {
 		tag, err := todo.NormalizeTag(v)
 		if err != nil {
@@ -280,7 +278,7 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 			overdueOnly = true
 		case a == "--due-before":
 			if i+1 >= len(args) {
-				return usageErr(fmt.Errorf("list: --due-before needs a value"))
+				return usageFail(stderr, "list: --due-before needs a value")
 			}
 			i++
 			dueBefore, haveDueBefore = args[i], true
@@ -288,40 +286,40 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 			dueBefore, haveDueBefore = strings.TrimPrefix(a, "--due-before="), true
 		case a == "--tag":
 			if i+1 >= len(args) {
-				return usageErr(fmt.Errorf("list: --tag needs a value"))
+				return usageFail(stderr, "list: --tag needs a value")
 			}
 			i++
 			if err := addTag(args[i]); err != nil {
-				return usageErr(fmt.Errorf("list: %w", err))
+				return usageFail(stderr, "list: "+err.Error())
 			}
 		case strings.HasPrefix(a, "--tag="):
 			if err := addTag(strings.TrimPrefix(a, "--tag=")); err != nil {
-				return usageErr(fmt.Errorf("list: %w", err))
+				return usageFail(stderr, "list: "+err.Error())
 			}
 		case a == "--prio" || a == "--sort":
 			if i+1 >= len(args) {
-				return usageErr(fmt.Errorf("list: %s needs a value", a))
+				return usageFail(stderr, fmt.Sprintf("list: %s needs a value", a))
 			}
 			i++
 			if err := setListOpt(a, args[i]); err != nil {
-				return usageErr(err)
+				return usageFail(stderr, err.Error())
 			}
 		case strings.HasPrefix(a, "--prio=") || strings.HasPrefix(a, "--sort="):
 			name, v, _ := strings.Cut(a, "=")
 			if err := setListOpt(name, v); err != nil {
-				return usageErr(err)
+				return usageFail(stderr, err.Error())
 			}
-		case strings.HasPrefix(a, "-"):
-			return fail(stderr, fmt.Errorf("list: unknown flag %q", a))
+		case isFlag(a):
+			return usageFail(stderr, fmt.Sprintf("list: unknown flag %q", a))
 		default:
 			return fail(stderr, fmt.Errorf("list: unexpected argument %q", a))
 		}
 	}
+	if archived && (open || doneOnly || overdueOnly || haveDueBefore) {
+		return usageFail(stderr, "list: --archived cannot be used with --open, --done, --overdue or --due-before")
+	}
 	if open && doneOnly {
 		return fail(stderr, fmt.Errorf("list: --open and --done cannot be used together"))
-	}
-	if archived && (open || doneOnly || overdueOnly || haveDueBefore) {
-		return usageErr(fmt.Errorf("list: --archived cannot be used with --open, --done, --overdue or --due-before"))
 	}
 	t0 := now()
 	today, err := todo.ParseDue("today", t0)
@@ -424,11 +422,6 @@ func hasAll(have, want []string) bool {
 // without any output, when nothing did. No word or an unknown flag (an
 // argument that starts with "-", before "--") is a usage error (exit 2).
 func find(args []string, stdout, stderr io.Writer, path string) int {
-	usageErr := func(err error) int {
-		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
-		fmt.Fprint(stderr, usage)
-		return 2
-	}
 	var words []string
 	for i, a := range args {
 		if a == "--" {
@@ -436,12 +429,12 @@ func find(args []string, stdout, stderr io.Writer, path string) int {
 			break
 		}
 		if len(a) > 1 && strings.HasPrefix(a, "-") {
-			return usageErr(fmt.Errorf("find: unknown flag %q", a))
+			return usageFail(stderr, fmt.Sprintf("find: unknown flag %q", a))
 		}
 		words = append(words, a)
 	}
 	if !slices.ContainsFunc(words, func(w string) bool { return w != "" }) {
-		return usageErr(fmt.Errorf("find: expected at least one word"))
+		return usageFail(stderr, "find: expected at least one word")
 	}
 	l, err := todo.Load(path)
 	if err != nil {
@@ -468,9 +461,7 @@ var errNothingToArchive = errors.New("nothing to archive")
 // archive moves every done task to the archive. Arguments are a usage error.
 func archive(args []string, stdout, stderr io.Writer, path string) int {
 	if len(args) > 0 {
-		fmt.Fprintln(stderr, "todo:", todo.Safe(fmt.Sprintf("archive: unexpected argument %q", args[0])))
-		fmt.Fprint(stderr, usage)
-		return 2
+		return usageFail(stderr, fmt.Sprintf("archive: unexpected argument %q", args[0]))
 	}
 	n := 0
 	err := todo.Update(path, func(l *todo.List) error {
@@ -603,6 +594,10 @@ func remove(args []string, stdout, stderr io.Writer, path string) int {
 	return 0
 }
 
+// isFlag reports whether an argument looks like a flag: it starts with "-" and
+// is not just "-".
+func isFlag(a string) bool { return len(a) > 1 && strings.HasPrefix(a, "-") }
+
 // usageFail prints the error and the usage and returns 2.
 func usageFail(stderr io.Writer, msg string) int {
 	fmt.Fprintln(stderr, "todo:", todo.Safe(msg))
@@ -700,17 +695,12 @@ func edit(args []string, stdout, stderr io.Writer, path string) int {
 // A missing ID, a missing tag or an ID that is not a number is a usage error:
 // the message and the usage go to stderr and the exit code is 2.
 func tagCmd(name string, args []string, stdout, stderr io.Writer, path string) int {
-	usageErr := func(err error) int {
-		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
-		fmt.Fprint(stderr, usage)
-		return 2
-	}
 	if len(args) < 2 {
-		return usageErr(fmt.Errorf("%s: expected an ID and at least one tag", name))
+		return usageFail(stderr, fmt.Sprintf("%s: expected an ID and at least one tag", name))
 	}
 	id, err := strconv.Atoi(args[0])
 	if err != nil {
-		return usageErr(fmt.Errorf("%s: invalid ID %q", name, args[0]))
+		return usageFail(stderr, fmt.Sprintf("%s: invalid ID %q", name, args[0]))
 	}
 	var t todo.Task
 	err = todo.Update(path, func(l *todo.List) (err error) {
@@ -732,15 +722,11 @@ func tagCmd(name string, args []string, stdout, stderr io.Writer, path string) i
 // argument or an ID that is not a number is a usage error (exit 2).
 func prio(args []string, stdout, stderr io.Writer, path string) int {
 	if len(args) != 2 {
-		fmt.Fprintln(stderr, "todo: prio: expected an ID and high, normal or low")
-		fmt.Fprint(stderr, usage)
-		return 2
+		return usageFail(stderr, "prio: expected an ID and high, normal or low")
 	}
 	id, err := strconv.Atoi(args[0])
 	if err != nil {
-		fmt.Fprintf(stderr, "todo: prio: invalid ID %q\n", todo.Safe(args[0]))
-		fmt.Fprint(stderr, usage)
-		return 2
+		return usageFail(stderr, fmt.Sprintf("prio: invalid ID %q", args[0]))
 	}
 	var t todo.Task
 	err = todo.Update(path, func(l *todo.List) (err error) {
@@ -801,8 +787,14 @@ func tuiCmd(args []string, stderr io.Writer, path string) int {
 	return 0
 }
 
+// unknownCommand reports a command that does not exist and returns 1.
+func unknownCommand(stderr io.Writer, name string) int {
+	fmt.Fprintf(stderr, "todo: unknown command %q\n", todo.Safe(name))
+	return 1
+}
+
 // help prints the usage, or the help of one command, on standard output.
-// An unknown command or too many arguments exit with 2.
+// An unknown command exits with 1 like the dispatcher; too many arguments with 2.
 func help(args []string, stdout, stderr io.Writer) int {
 	switch len(args) {
 	case 0:
@@ -811,8 +803,7 @@ func help(args []string, stdout, stderr io.Writer) int {
 	case 1:
 		text, ok := helpText(args[0])
 		if !ok {
-			fmt.Fprintf(stderr, "todo: unknown command %q\n", todo.Safe(args[0]))
-			return 2
+			return unknownCommand(stderr, args[0])
 		}
 		fmt.Fprint(stdout, text)
 		return 0
@@ -842,7 +833,7 @@ const idTextWidth = 60
 // safe and cut to one line. It only reads the file, and prints nothing and
 // succeeds when the file cannot be read, so that a broken file does not spoil
 // the completion.
-func ids(args []string, stdout io.Writer, path string) int {
+func ids(args []string, stdout, stderr io.Writer, path string) int {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		for _, c := range commands {
 			if c.name == idsCommand {
@@ -850,6 +841,9 @@ func ids(args []string, stdout io.Writer, path string) int {
 			}
 		}
 		return 0
+	}
+	if len(args) > 1 || (len(args) == 1 && args[0] != idsTrash) {
+		return usageFail(stderr, fmt.Sprintf("%s: unexpected argument %q", idsCommand, args[len(args)-1]))
 	}
 	l, err := todo.Load(path)
 	if err != nil {
@@ -894,11 +888,6 @@ const noteReadSlack = 4096
 // read from standard input up to EOF; an empty TEXT clears the note. A missing
 // ID, an ID that is not a number or an unknown flag is a usage error (exit 2).
 func noteCmd(args []string, stdout, stderr io.Writer, path string) int {
-	usageErr := func(err error) int {
-		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
-		fmt.Fprint(stderr, usage)
-		return 2
-	}
 	var idArg string
 	var text string
 	haveText, haveID := false, false
@@ -907,26 +896,26 @@ func noteCmd(args []string, stdout, stderr io.Writer, path string) int {
 		switch {
 		case a == "--text":
 			if i+1 >= len(args) {
-				return usageErr(fmt.Errorf("note: --text needs a value"))
+				return usageFail(stderr, "note: --text needs a value")
 			}
 			i++
 			text, haveText = args[i], true
 		case strings.HasPrefix(a, "--text="):
 			text, haveText = strings.TrimPrefix(a, "--text="), true
 		case strings.HasPrefix(a, "-"):
-			return usageErr(fmt.Errorf("note: unknown flag %q", a))
+			return usageFail(stderr, fmt.Sprintf("note: unknown flag %q", a))
 		case haveID:
-			return usageErr(fmt.Errorf("note: unexpected argument %q", a))
+			return usageFail(stderr, fmt.Sprintf("note: unexpected argument %q", a))
 		default:
 			idArg, haveID = a, true
 		}
 	}
 	if !haveID {
-		return usageErr(fmt.Errorf("note: expected an ID"))
+		return usageFail(stderr, "note: expected an ID")
 	}
 	id, err := strconv.Atoi(idArg)
 	if err != nil {
-		return usageErr(fmt.Errorf("note: invalid ID %q", idArg))
+		return usageFail(stderr, fmt.Sprintf("note: invalid ID %q", idArg))
 	}
 	if !haveText {
 		limit := int64(todo.MaxNoteLen + noteReadSlack)
@@ -958,17 +947,12 @@ func noteCmd(args []string, stdout, stderr io.Writer, path string) int {
 // show prints a task as list does, then its note, each line indented by 4
 // spaces.
 func show(args []string, stdout, stderr io.Writer, path string) int {
-	usageErr := func(err error) int {
-		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
-		fmt.Fprint(stderr, usage)
-		return 2
-	}
 	if len(args) != 1 {
-		return usageErr(fmt.Errorf("show: expected exactly one ID"))
+		return usageFail(stderr, "show: expected exactly one ID")
 	}
 	id, err := strconv.Atoi(args[0])
 	if err != nil {
-		return usageErr(fmt.Errorf("show: invalid ID %q", args[0]))
+		return usageFail(stderr, fmt.Sprintf("show: invalid ID %q", args[0]))
 	}
 	l, err := todo.Load(path)
 	if err != nil {
@@ -978,12 +962,11 @@ func show(args []string, stdout, stderr io.Writer, path string) int {
 		if t.ID != id {
 			continue
 		}
-		line := formatListLine(t, 0, nil)
-		if !t.Due.IsZero() {
-			line += " (due " + t.Due.String() + ")"
+		today, err := todo.ParseDue("today", now())
+		if err != nil {
+			return fail(stderr, fmt.Errorf("show: %w", err))
 		}
-		line += repeatMark(t)
-		fmt.Fprintln(stdout, line)
+		fmt.Fprintln(stdout, formatListLine(t, 0, &today))
 		if t.Note != "" {
 			for _, line := range strings.Split(t.Note, "\n") {
 				fmt.Fprintln(stdout, "    "+todo.Safe(line))
@@ -999,38 +982,33 @@ func show(args []string, stdout, stderr io.Writer, path string) int {
 // an unknown flag is a usage error (exit 2). An invalid DATE or an unknown ID
 // exits with 1 and leaves the file as it was.
 func due(args []string, stdout, stderr io.Writer, path string) int {
-	usageErr := func(err error) int {
-		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
-		fmt.Fprint(stderr, usage)
-		return 2
-	}
 	var pos []string
 	clear := false
 	for _, a := range args {
 		switch {
 		case a == "--clear":
 			clear = true
-		case strings.HasPrefix(a, "--"):
-			return usageErr(fmt.Errorf("due: unknown flag %q", a))
+		case isFlag(a):
+			return usageFail(stderr, fmt.Sprintf("due: unknown flag %q", a))
 		default:
 			pos = append(pos, a)
 		}
 	}
 	if len(pos) == 0 {
-		return usageErr(fmt.Errorf("due: expected an ID"))
+		return usageFail(stderr, "due: expected an ID")
 	}
 	id, err := strconv.Atoi(pos[0])
 	if err != nil {
-		return usageErr(fmt.Errorf("due: invalid ID %q", pos[0]))
+		return usageFail(stderr, fmt.Sprintf("due: invalid ID %q", pos[0]))
 	}
 	if clear && len(pos) > 1 {
-		return usageErr(fmt.Errorf("due: a date and --clear cannot be used together"))
+		return usageFail(stderr, "due: a date and --clear cannot be used together")
 	}
 	if !clear && len(pos) < 2 {
-		return usageErr(fmt.Errorf("due: expected a date or --clear"))
+		return usageFail(stderr, "due: expected a date or --clear")
 	}
 	if len(pos) > 2 {
-		return usageErr(fmt.Errorf("due: unexpected argument %q", pos[2]))
+		return usageFail(stderr, fmt.Sprintf("due: unexpected argument %q", pos[2]))
 	}
 	var date todo.Date
 	if !clear {
@@ -1090,9 +1068,7 @@ func stats(args []string, stdout, stderr io.Writer, path string) int {
 		} else {
 			msg = fmt.Sprintf("stats: unexpected argument %q", a)
 		}
-		fmt.Fprintln(stderr, "todo:", todo.Safe(msg))
-		fmt.Fprint(stderr, usage)
-		return 2
+		return usageFail(stderr, msg)
 	}
 	l, err := todo.Load(path)
 	if err != nil {
@@ -1240,6 +1216,11 @@ func backupCmd(args []string, stdout, stderr io.Writer, path string) int {
 // restoreBackupCmd replaces the save file with the backup named by the
 // argument. A missing or an extra argument is a usage error.
 func restoreBackupCmd(args []string, stdout, stderr io.Writer, path string) int {
+	for _, a := range args {
+		if isFlag(a) {
+			return usageFail(stderr, fmt.Sprintf("restore-backup: unknown flag %q", a))
+		}
+	}
 	if len(args) == 0 {
 		return usageFail(stderr, "restore-backup: missing FILE")
 	}
