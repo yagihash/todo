@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -27,12 +28,40 @@ var propPriorities = []string{"high", "normal", "low", "HIGH", "urgent", ""}
 // propDues are the values SetDue is tried with; the zero Date clears.
 var propDues = []Date{{}, {2026, 1, 31}, {2028, 2, 29}, {2026, 12, 1}}
 
+// propRepeats are the values SetRepeat is tried with; the invalid ones must be
+// refused. Each valid rule is a step of days, or "monthly".
+var propRepeats = []string{"daily", "weekly", "every 3d", "monthly", "every 0d", "hourly"}
+
+// propToday is the day of the clock while a sequence runs.
+var propToday = time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
+
+// propNext is the model of the next due date: the same rule written with
+// time.AddDate, so that it does not share code with repeat.go.
+func propNext(rule string, from Date) Date {
+	base := time.Date(from.year, from.month, from.day, 0, 0, 0, 0, time.UTC)
+	var n time.Time
+	switch rule {
+	case "daily":
+		n = base.AddDate(0, 0, 1)
+	case "weekly":
+		n = base.AddDate(0, 0, 7)
+	case "every 3d":
+		n = base.AddDate(0, 0, 3)
+	default:
+		n = base.AddDate(0, 1, 0)
+		if n.Day() != base.Day() { // overflowed into the month after: use the last day
+			n = time.Date(base.Year(), base.Month()+2, 0, 0, 0, 0, 0, time.UTC)
+		}
+	}
+	return Date{n.Year(), n.Month(), n.Day()}
+}
+
 // sameTasks reports whether two task lists are equal; a nil and an empty list
 // of tags are the same.
 func sameTasks(a, b []Task) bool {
 	return slices.EqualFunc(a, b, func(x, y Task) bool {
 		return x.ID == y.ID && x.Text == y.Text && x.Done == y.Done &&
-			x.Priority == y.Priority && x.Note == y.Note && x.Due == y.Due && slices.Equal(x.Tags, y.Tags)
+			x.Priority == y.Priority && x.Note == y.Note && x.Due == y.Due && x.Repeat == y.Repeat && slices.Equal(x.Tags, y.Tags)
 	})
 }
 
@@ -53,6 +82,9 @@ func TestListProperties(t *testing.T) {
 
 // propRun runs one random sequence and returns the first broken invariant.
 func propRun(seed uint64, path string, save bool) error {
+	old := clock
+	clock = func() time.Time { return propToday }
+	defer func() { clock = old }()
 	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 	l := &List{}
 	var model, archModel, trashModel []Task
@@ -158,7 +190,7 @@ func propApply(rng *rand.Rand, l *List, model, archModel, trashModel *[]Task, ma
 		// wantFail is whether the operation must fail.
 		wantFail bool
 	)
-	switch rng.IntN(10) {
+	switch rng.IntN(11) {
 	case 0:
 		desc = fmt.Sprintf("Add(%q)", text)
 		want = Task{ID: l.nextID + 1, Text: trimmed}
@@ -275,6 +307,20 @@ func propApply(rng *rand.Rand, l *List, model, archModel, trashModel *[]Task, ma
 		}
 		*trashModel = nil
 		return desc, false, problem
+	case 9:
+		id := pick()
+		r := propRepeats[rng.IntN(len(propRepeats))]
+		desc = fmt.Sprintf("SetRepeat(%d, %q)", id, r)
+		i := at(id)
+		wantFail, wantErr = i < 0 || r == "every 0d" || r == "hourly", ErrInvalidRepeat
+		if i < 0 {
+			wantErr = ErrNotFound
+		}
+		got, err = l.SetRepeat(id, r)
+		if !wantFail {
+			(*model)[i].Repeat = r
+			want = (*model)[i]
+		}
 	default:
 		id := pick()
 		done := rng.IntN(2) == 0
@@ -283,6 +329,16 @@ func propApply(rng *rand.Rand, l *List, model, archModel, trashModel *[]Task, ma
 		wantFail, wantErr = i < 0, ErrNotFound
 		got, err = l.SetDone(id, done)
 		if !wantFail {
+			if t := (*model)[i]; done && !t.Done && t.Repeat != "" {
+				from := t.Due
+				if from.IsZero() {
+					from = Date{propToday.Year(), propToday.Month(), propToday.Day()}
+				}
+				next := t.clone()
+				*maxGiven++
+				next.ID, next.Done, next.Due = *maxGiven, false, propNext(t.Repeat, from)
+				*model = slices.Insert(*model, i+1, next)
+			}
 			(*model)[i].Done = done
 			want = (*model)[i]
 		}

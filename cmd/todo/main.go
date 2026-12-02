@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -93,10 +94,14 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return stats(args[1:], stdout, stderr, path)
 	case "export":
 		return exportCmd(args[1:], stdout, stderr, path)
+	case "import":
+		return importCmd(args[1:], stdout, stderr, path)
 	case "backup":
 		return backupCmd(args[1:], stdout, stderr, path)
 	case "restore-backup":
 		return restoreBackupCmd(args[1:], stdout, stderr, path)
+	case "doctor":
+		return doctorCmd(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
@@ -1164,4 +1169,116 @@ func restoreBackupCmd(args []string, stdout, stderr io.Writer, path string) int 
 		return fail(stderr, err)
 	}
 	return 0
+}
+
+// importFormats maps the extension of a file to the format it is read as.
+var importFormats = map[string]string{".json": "json", ".csv": "csv", ".md": "md", ".txt": "todotxt"}
+
+// importCmd adds the tasks of FILE to the list, in the format given by --format
+// or by the extension of FILE. A wrong number of arguments, an unknown flag
+// and an extension with no --format are usage errors; any other error leaves
+// the save file unchanged.
+func importCmd(args []string, stdout, stderr io.Writer, path string) int {
+	usageErr := func(msg string) int {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(msg))
+		return 2
+	}
+	var file, format string
+	haveFile, haveFormat := false, false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		v, ok := strings.CutPrefix(a, "--format=")
+		switch {
+		case ok:
+			format, haveFormat = v, true
+		case a == "--format":
+			if i+1 >= len(args) {
+				return usageErr("import: --format needs a value (" + strings.Join(todo.ExportFormats, ", ") + ")")
+			}
+			i++
+			format, haveFormat = args[i], true
+		case len(a) > 1 && strings.HasPrefix(a, "-"):
+			return usageErr(fmt.Sprintf("import: unknown flag %q", a))
+		case haveFile:
+			return usageErr(fmt.Sprintf("import: unexpected argument %q", a))
+		default:
+			file, haveFile = a, true
+		}
+	}
+	if !haveFile {
+		return usageErr("import: missing FILE")
+	}
+	if !haveFormat {
+		f, ok := importFormats[strings.ToLower(filepath.Ext(file))]
+		if !ok {
+			return usageErr(fmt.Sprintf("import: cannot tell the format of %q from its extension (use --format %s)", file, strings.Join(todo.ExportFormats, "|")))
+		}
+		format = f
+	}
+	in, err := os.Open(file)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	defer in.Close()
+	var added, skipped int
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		added, skipped, err = todo.Import(in, l, format)
+		return err
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintf(stdout, "imported %d, skipped %d\n", added, skipped)
+	return 0
+}
+
+// doctorCmd lists the problems of the save file, and with --fix repairs the
+// fixable ones. It prints only the codes and the safe messages of the
+// problems. It exits with 1 when a problem is left, and with 2 for a usage
+// error.
+func doctorCmd(args []string, stdout, stderr io.Writer, path string) int {
+	fix := false
+	for _, a := range args {
+		switch {
+		case a == "--fix":
+			fix = true
+		case len(a) > 1 && strings.HasPrefix(a, "-"):
+			fmt.Fprintln(stderr, "todo:", todo.Safe(fmt.Sprintf("doctor: unknown flag %q", a)))
+			return 2
+		default:
+			fmt.Fprintln(stderr, "todo:", todo.Safe(fmt.Sprintf("doctor: unexpected argument %q", a)))
+			return 2
+		}
+	}
+	var fixErr error
+	if fix {
+		var fixed []todo.Problem
+		fixed, fixErr = todo.Fix(path)
+		for _, p := range fixed {
+			fmt.Fprintf(stdout, "fixed %s: %s\n", p.Code, p.Safe)
+		}
+	}
+	problems, err := todo.Check(path)
+	if fixErr != nil {
+		return fail(stderr, fixErr)
+	}
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if len(problems) == 0 {
+		if !fix {
+			fmt.Fprintln(stdout, "no problems")
+		} else {
+			fmt.Fprintln(stdout, "no problems left")
+		}
+		return 0
+	}
+	for _, p := range problems {
+		line := p.Code + ": " + p.Safe
+		if p.Fixable {
+			line += " (fixable)"
+		}
+		fmt.Fprintln(stdout, line)
+	}
+	return 1
 }

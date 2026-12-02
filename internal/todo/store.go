@@ -82,21 +82,21 @@ func load(path, target string) (*List, error) {
 	if err != nil {
 		return nil, err
 	}
-	maxID, err := checkTasks(path, fd.Tasks)
+	maxID, err := checkTasks(path, "", fd.Tasks)
 	if err != nil {
 		return nil, err
 	}
-	maxArchived, err := checkTasks(path, fd.Archived)
+	maxArchived, err := checkTasks(path, "archived", fd.Archived)
 	if err != nil {
-		return nil, fmt.Errorf("archived: %w", err)
+		return nil, err
 	}
 	trashed := make([]Task, len(fd.Trash))
 	for i, t := range fd.Trash {
 		trashed[i] = t.Task
 	}
-	maxTrash, err := checkTasks(path, trashed)
+	maxTrash, err := checkTasks(path, "trashed", trashed)
 	if err != nil {
-		return nil, fmt.Errorf("trash: %w", err)
+		return nil, err
 	}
 	if err := checkAcrossArchive(path, "archived", fd.Tasks, fd.Archived); err != nil {
 		return nil, err
@@ -191,31 +191,40 @@ func parseFile(path string, data []byte) (fd fileData, current bool, err error) 
 
 // checkTasks checks that the task IDs are positive and unique and returns the
 // largest one (0 for no tasks).
-func checkTasks(path string, tasks []Task) (int, error) {
+func checkTasks(path, what string, tasks []Task) (int, error) {
 	maxID := 0
+	noun := "task"
+	if what != "" {
+		noun = what + " task"
+	}
 	first := make(map[int]int, len(tasks)) // ID -> number of the first task with it
 	for i, t := range tasks {
 		if t.ID > MaxID {
-			return 0, fmt.Errorf("%s: task %d (ID %d): ID is larger than the limit %d: %w", path, i+1, t.ID, MaxID, ErrInvalidFile)
+			return 0, fmt.Errorf("%s: %s %d (ID %d): ID is larger than the limit %d: %w", path, noun, i+1, t.ID, MaxID, ErrInvalidFile)
 		}
 		if t.ID <= 0 {
-			return 0, fmt.Errorf("%s: task %d (ID %d): ID must be positive: %w", path, i+1, t.ID, ErrInvalidFile)
+			return 0, fmt.Errorf("%s: %s %d (ID %d): ID must be positive: %w", path, noun, i+1, t.ID, ErrInvalidFile)
 		}
 		if prev, seen := first[t.ID]; seen {
-			return 0, fmt.Errorf("%s: task %d: duplicate ID %d (same as task %d): %w", path, i+1, t.ID, prev, ErrInvalidFile)
+			return 0, fmt.Errorf("%s: %s %d: duplicate ID %d (same as %s %d): %w", path, noun, i+1, t.ID, noun, prev, ErrInvalidFile)
 		}
 		first[t.ID] = i + 1
-		if err := checkFileTags(path, t); err != nil {
+		if err := checkFileTags(path, noun, i+1, t); err != nil {
 			return 0, err
 		}
 		if _, err := storedPriority(t.Priority); t.Priority != "" && err != nil {
-			return 0, fmt.Errorf("%s: task %d: %w: %w", path, t.ID, err, ErrInvalidFile)
+			return 0, fmt.Errorf("%s: %s %d: %w: %w", path, noun, t.ID, err, ErrInvalidFile)
+		}
+		if t.Repeat != "" {
+			if _, _, err := parseRepeat(t.Repeat); err != nil {
+				return 0, fmt.Errorf("%s: task %d: %w: %w", path, t.ID, err, ErrInvalidFile)
+			}
 		}
 		if len(t.Note) > MaxNoteLen {
-			return 0, fmt.Errorf("%s: task %d: the note is %d bytes, at most %d: %w: %w", path, t.ID, len(t.Note), MaxNoteLen, ErrNoteTooLong, ErrInvalidFile)
+			return 0, fmt.Errorf("%s: %s %d: the note is %d bytes, at most %d: %w: %w", path, noun, t.ID, len(t.Note), MaxNoteLen, ErrNoteTooLong, ErrInvalidFile)
 		}
 		if !utf8.ValidString(t.Note) {
-			return 0, fmt.Errorf("%s: task %d: the note is not valid UTF-8: %w: %w", path, t.ID, ErrInvalidNote, ErrInvalidFile)
+			return 0, fmt.Errorf("%s: %s %d: the note is not valid UTF-8: %w: %w", path, noun, t.ID, ErrInvalidNote, ErrInvalidFile)
 		}
 		maxID = max(maxID, t.ID)
 	}
@@ -224,17 +233,17 @@ func checkTasks(path string, tasks []Task) (int, error) {
 
 // checkFileTags checks the tags of a task read from the file: valid, no
 // duplicates, at most MaxTags. The file is never repaired.
-func checkFileTags(path string, t Task) error {
+func checkFileTags(path, noun string, n int, t Task) error {
 	if len(t.Tags) > MaxTags {
-		return fmt.Errorf("%s: task %d: %d tags, at most %d: %w", path, t.ID, len(t.Tags), MaxTags, ErrInvalidFile)
+		return fmt.Errorf("%s: %s %d (ID %d): %d tags, at most %d: %w", path, noun, n, t.ID, len(t.Tags), MaxTags, ErrInvalidFile)
 	}
 	seen := make(map[string]bool, len(t.Tags))
 	for _, tag := range t.Tags {
 		if err := checkTag(tag, tag); err != nil {
-			return fmt.Errorf("%s: task %d: %w: %w", path, t.ID, err, ErrInvalidFile)
+			return fmt.Errorf("%s: %s %d (ID %d): %w: %w", path, noun, n, t.ID, err, ErrInvalidFile)
 		}
 		if seen[tag] {
-			return fmt.Errorf("%s: task %d: duplicate tag %q: %w", path, t.ID, tag, ErrInvalidFile)
+			return fmt.Errorf("%s: %s %d (ID %d): duplicate tag %q: %w", path, noun, n, t.ID, tag, ErrInvalidFile)
 		}
 		seen[tag] = true
 	}
