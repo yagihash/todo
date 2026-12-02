@@ -58,6 +58,14 @@ var commands = []command{
 	{name: "show", ids: true, synopsis: "show ID", desc: []string{"show a task with its note"}},
 	{name: "prio", ids: true, synopsis: "prio ID P", desc: []string{"set the priority of a task to high, normal or low"}},
 	{
+		name:     "find",
+		synopsis: "find WORD...",
+		desc: []string{
+			"show the tasks whose text contains every WORD, ignoring case;",
+			"exits with 1 and prints nothing when no task matches",
+		},
+	},
+	{
 		name:     "due",
 		ids:      true,
 		synopsis: "due ID DATE|--clear",

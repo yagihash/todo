@@ -779,6 +779,94 @@ func TestShowPrintsSafeNote(t *testing.T) {
 	}
 }
 
+func TestFind(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for _, text := range []string{
+		"Buy Milk", "walk the dog", "milk the cow", "ひらがなのメモ", "カタカナのメモ", "漢字を書く", "ＡＢＣ", "buy 牛乳 today",
+	} {
+		if code, _, e := runCmd(t, path, "add", text); code != 0 {
+			t.Fatal(code, e)
+		}
+	}
+	runCmd(t, path, "done", "1")
+	runCmd(t, path, "prio", "3", "high")
+	runCmd(t, path, "tag", "3", "farm")
+
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"one word", []string{"dog"}, "2  [ ] walk the dog\n"},
+		{"several words are ANDed", []string{"milk", "buy"}, "1  [x] Buy Milk\n"},
+		{"upper against lower", []string{"BUY", "MILK"}, "1  [x] Buy Milk\n"},
+		{"lower against upper", []string{"buy", "milk"}, "1  [x] Buy Milk\n"},
+		{"list order, priority and tags", []string{"milk"}, "1   [x] Buy Milk\n3  ![ ] milk the cow #farm\n"},
+		{"hiragana", []string{"ひらがな"}, "4  [ ] ひらがなのメモ\n"},
+		{"katakana", []string{"カタカナ"}, "5  [ ] カタカナのメモ\n"},
+		{"kanji", []string{"漢字"}, "6  [ ] 漢字を書く\n"},
+		{"kanji with ASCII", []string{"牛乳", "BUY"}, "8  [ ] buy 牛乳 today\n"},
+		{"full-width finds full-width", []string{"ＡＢＣ"}, "7  [ ] ＡＢＣ\n"},
+	}
+	for _, tt := range tests {
+		code, out, e := runCmd(t, path, append([]string{"find"}, tt.args...)...)
+		if code != 0 || e != "" {
+			t.Errorf("%s: code %d, stderr %q", tt.name, code, e)
+		}
+		if tt.name == "list order, priority and tags" {
+			// the ID column is as wide as the widest ID shown (3)
+			tt.want = "1  [x] Buy Milk\n3 ![ ] milk the cow #farm\n"
+		}
+		if out != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, out, tt.want)
+		}
+	}
+
+	// Full-width letters do not match half-width ones, and the reverse.
+	for _, w := range []string{"ABC", "abc", "zzz"} {
+		code, out, e := runCmd(t, path, "find", w)
+		if code != 1 || out != "" || e != "" {
+			t.Errorf("find %q: code %d, stdout %q, stderr %q; want 1 and no output", w, code, out, e)
+		}
+	}
+	code, out, e := runCmd(t, path, "find", "milk", "dog")
+	if code != 1 || out != "" || e != "" {
+		t.Errorf("no match: code %d, %q, %q", code, out, e)
+	}
+}
+
+func TestFindUsageAndErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "-x dash")
+	for _, args := range [][]string{{"find"}, {"find", ""}, {"find", "--bogus"}, {"find", "milk", "-x"}} {
+		code, out, e := runCmd(t, path, args...)
+		if code != 2 || out != "" || !strings.Contains(e, "usage: todo") {
+			t.Errorf("%v: code %d, stdout %q, stderr %q", args, code, out, e)
+		}
+	}
+	if code, out, _ := runCmd(t, path, "find", "--", "-x"); code != 0 || out != "1  [ ] -x dash\n" {
+		t.Errorf("find -- -x: %d %q", code, out)
+	}
+
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(bad, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, e := runCmd(t, bad, "find", "x")
+	if code != 1 || out != "" || strings.Count(e, "todo:") != 1 || strings.Count(e, "\n") != 1 {
+		t.Errorf("broken file: code %d, stdout %q, stderr %q", code, out, e)
+	}
+}
+
+func TestFindPrintsSafeText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "red \x1b[31malert")
+	code, out, _ := runCmd(t, path, "find", "alert")
+	if code != 0 || strings.Contains(out, "\x1b") {
+		t.Errorf("code %d, out %q", code, out)
+	}
+}
+
 // setClock fixes the clock of due to the given local day at noon.
 func setClock(t *testing.T, y int, m time.Month, d int) {
 	t.Helper()

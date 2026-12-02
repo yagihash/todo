@@ -73,6 +73,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return show(args[1:], stdout, stderr, path)
 	case "prio":
 		return prio(args[1:], stdout, stderr, path)
+	case "find":
+		return find(args[1:], stdout, stderr, path)
 	case "due":
 		return due(args[1:], stdout, stderr, path)
 	case "tui":
@@ -363,6 +365,49 @@ func hasAll(have, want []string) bool {
 		}
 	}
 	return true
+}
+
+// find prints the tasks whose text contains every word, as list does, using
+// the matching of todo.List.Find. It exits 0 when something matched and 1,
+// without any output, when nothing did. No word or an unknown flag (an
+// argument that starts with "-", before "--") is a usage error (exit 2).
+func find(args []string, stdout, stderr io.Writer, path string) int {
+	usageErr := func(err error) int {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	var words []string
+	for i, a := range args {
+		if a == "--" {
+			words = append(words, args[i+1:]...)
+			break
+		}
+		if len(a) > 1 && strings.HasPrefix(a, "-") {
+			return usageErr(fmt.Errorf("find: unknown flag %q", a))
+		}
+		words = append(words, a)
+	}
+	if !slices.ContainsFunc(words, func(w string) bool { return w != "" }) {
+		return usageErr(fmt.Errorf("find: expected at least one word"))
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	today, err := todo.ParseDue("today", now())
+	if err != nil {
+		return fail(stderr, fmt.Errorf("find: %w", err))
+	}
+	found := l.Find(words...)
+	w := idWidth(found)
+	for _, t := range found {
+		fmt.Fprintln(stdout, formatListLine(t, w, &today))
+	}
+	if len(found) == 0 {
+		return 1
+	}
+	return 0
 }
 
 func done(args []string, stdout, stderr io.Writer, path string) int {
