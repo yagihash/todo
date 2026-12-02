@@ -67,7 +67,7 @@ func TestAdd(t *testing.T) {
 				if added >= len(tt.want) {
 					t.Fatalf("Add(%q) = %+v, but no more tasks are expected", text, got)
 				}
-				if got != tt.want[added] {
+				if !reflect.DeepEqual(got, tt.want[added]) {
 					t.Errorf("Add(%q) = %+v, want %+v", text, got, tt.want[added])
 				}
 				added++
@@ -86,11 +86,11 @@ func TestDone(t *testing.T) {
 		wantErr error
 		want    []Task
 	}{
-		{"first", 1, nil, []Task{{1, "a", true}, {2, "b", false}}},
-		{"second", 2, nil, []Task{{1, "a", false}, {2, "b", true}}},
-		{"zero", 0, ErrNotFound, []Task{{1, "a", false}, {2, "b", false}}},
-		{"negative", -1, ErrNotFound, []Task{{1, "a", false}, {2, "b", false}}},
-		{"unknown", 3, ErrNotFound, []Task{{1, "a", false}, {2, "b", false}}},
+		{"first", 1, nil, []Task{{ID: 1, Text: "a", Done: true}, {ID: 2, Text: "b", Done: false}}},
+		{"second", 2, nil, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: true}}},
+		{"zero", 0, ErrNotFound, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: false}}},
+		{"negative", -1, ErrNotFound, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: false}}},
+		{"unknown", 3, ErrNotFound, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: false}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -159,11 +159,11 @@ func TestRemove(t *testing.T) {
 		wantErr  error
 		want     []Task
 	}{
-		{"first", 1, Task{1, "a", false}, nil, []Task{{2, "b", false}, {3, "c", false}}},
-		{"middle", 2, Task{2, "b", false}, nil, []Task{{1, "a", false}, {3, "c", false}}},
-		{"last", 3, Task{3, "c", false}, nil, []Task{{1, "a", false}, {2, "b", false}}},
-		{"unknown", 4, Task{}, ErrNotFound, []Task{{1, "a", false}, {2, "b", false}, {3, "c", false}}},
-		{"zero", 0, Task{}, ErrNotFound, []Task{{1, "a", false}, {2, "b", false}, {3, "c", false}}},
+		{"first", 1, Task{ID: 1, Text: "a", Done: false}, nil, []Task{{ID: 2, Text: "b", Done: false}, {ID: 3, Text: "c", Done: false}}},
+		{"middle", 2, Task{ID: 2, Text: "b", Done: false}, nil, []Task{{ID: 1, Text: "a", Done: false}, {ID: 3, Text: "c", Done: false}}},
+		{"last", 3, Task{ID: 3, Text: "c", Done: false}, nil, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: false}}},
+		{"unknown", 4, Task{}, ErrNotFound, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: false}, {ID: 3, Text: "c", Done: false}}},
+		{"zero", 0, Task{}, ErrNotFound, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: false}, {ID: 3, Text: "c", Done: false}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -172,7 +172,7 @@ func TestRemove(t *testing.T) {
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Remove(%d) error = %v, want %v", tt.id, err, tt.wantErr)
 			}
-			if got != tt.wantTask {
+			if !reflect.DeepEqual(got, tt.wantTask) {
 				t.Errorf("Remove(%d) = %+v, want %+v", tt.id, got, tt.wantTask)
 			}
 			if tasks := l.Tasks(); !reflect.DeepEqual(tasks, tt.want) {
@@ -242,13 +242,13 @@ func TestEdit(t *testing.T) {
 		wantErr  error
 		want     []Task
 	}{
-		{"change", 1, "x", Task{1, "x", false}, nil, []Task{{1, "x", false}, {2, "b", true}}},
-		{"trimmed", 1, "  x y \t", Task{1, "x y", false}, nil, []Task{{1, "x y", false}, {2, "b", true}}},
-		{"keeps done", 2, "x", Task{2, "x", true}, nil, []Task{{1, "a", false}, {2, "x", true}}},
-		{"empty", 1, "", Task{}, ErrEmptyText, []Task{{1, "a", false}, {2, "b", true}}},
-		{"white space", 2, " \t\n", Task{}, ErrEmptyText, []Task{{1, "a", false}, {2, "b", true}}},
-		{"unknown", 3, "x", Task{}, ErrNotFound, []Task{{1, "a", false}, {2, "b", true}}},
-		{"unknown and empty", 3, "", Task{}, ErrEmptyText, []Task{{1, "a", false}, {2, "b", true}}},
+		{"change", 1, "x", Task{ID: 1, Text: "x", Done: false}, nil, []Task{{ID: 1, Text: "x", Done: false}, {ID: 2, Text: "b", Done: true}}},
+		{"trimmed", 1, "  x y \t", Task{ID: 1, Text: "x y", Done: false}, nil, []Task{{ID: 1, Text: "x y", Done: false}, {ID: 2, Text: "b", Done: true}}},
+		{"keeps done", 2, "x", Task{ID: 2, Text: "x", Done: true}, nil, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "x", Done: true}}},
+		{"empty", 1, "", Task{}, ErrEmptyText, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: true}}},
+		{"white space", 2, " \t\n", Task{}, ErrEmptyText, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: true}}},
+		{"unknown", 3, "x", Task{}, ErrNotFound, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: true}}},
+		{"unknown and empty", 3, "", Task{}, ErrEmptyText, []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: true}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -265,7 +265,7 @@ func TestEdit(t *testing.T) {
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Edit(%d, %q) error = %v, want %v", tt.id, tt.text, err, tt.wantErr)
 			}
-			if got != tt.wantTask {
+			if !reflect.DeepEqual(got, tt.wantTask) {
 				t.Errorf("Edit(%d, %q) = %+v, want %+v", tt.id, tt.text, got, tt.wantTask)
 			}
 			if tasks := l.Tasks(); !reflect.DeepEqual(tasks, tt.want) {
@@ -286,12 +286,12 @@ func TestSetDone(t *testing.T) {
 		wantMsg  string
 		want     []Task
 	}{
-		{"not done to done", 1, true, Task{1, "a", true}, nil, "", []Task{{1, "a", true}, {2, "b", true}}},
-		{"done to not done", 2, false, Task{2, "b", false}, nil, "", []Task{{1, "a", false}, {2, "b", false}}},
-		{"done twice", 2, true, Task{2, "b", true}, nil, "", []Task{{1, "a", false}, {2, "b", true}}},
-		{"not done twice", 1, false, Task{1, "a", false}, nil, "", []Task{{1, "a", false}, {2, "b", true}}},
-		{"unknown", 3, true, Task{}, ErrNotFound, "task 3: not found", []Task{{1, "a", false}, {2, "b", true}}},
-		{"zero", 0, false, Task{}, ErrNotFound, "task 0: not found", []Task{{1, "a", false}, {2, "b", true}}},
+		{"not done to done", 1, true, Task{ID: 1, Text: "a", Done: true}, nil, "", []Task{{ID: 1, Text: "a", Done: true}, {ID: 2, Text: "b", Done: true}}},
+		{"done to not done", 2, false, Task{ID: 2, Text: "b", Done: false}, nil, "", []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: false}}},
+		{"done twice", 2, true, Task{ID: 2, Text: "b", Done: true}, nil, "", []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: true}}},
+		{"not done twice", 1, false, Task{ID: 1, Text: "a", Done: false}, nil, "", []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: true}}},
+		{"unknown", 3, true, Task{}, ErrNotFound, "task 3: not found", []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: true}}},
+		{"zero", 0, false, Task{}, ErrNotFound, "task 0: not found", []Task{{ID: 1, Text: "a", Done: false}, {ID: 2, Text: "b", Done: true}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -311,7 +311,7 @@ func TestSetDone(t *testing.T) {
 			if err != nil && err.Error() != tt.wantMsg {
 				t.Errorf("error message = %q, want %q", err.Error(), tt.wantMsg)
 			}
-			if got != tt.wantTask {
+			if !reflect.DeepEqual(got, tt.wantTask) {
 				t.Errorf("SetDone(%d, %v) = %+v, want %+v", tt.id, tt.done, got, tt.wantTask)
 			}
 			if tasks := l.Tasks(); !reflect.DeepEqual(tasks, tt.want) {
@@ -377,13 +377,13 @@ func TestMove(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got != before[tt.id] {
+			if !reflect.DeepEqual(got, before[tt.id]) {
 				t.Errorf("returned %+v, want %+v", got, before[tt.id])
 			}
 			var gotIDs []int
 			for _, task := range l.Tasks() {
 				gotIDs = append(gotIDs, task.ID)
-				if task != before[task.ID] {
+				if !reflect.DeepEqual(task, before[task.ID]) {
 					t.Errorf("task changed: %+v, was %+v", task, before[task.ID])
 				}
 			}

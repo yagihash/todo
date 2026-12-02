@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -29,6 +31,19 @@ type Task struct {
 	ID   int    `json:"id"`
 	Text string `json:"text"`
 	Done bool   `json:"done"`
+	// Tags are sorted, unique and valid (see Tag). A task without tags has
+	// none and is saved without the field.
+	Tags []string `json:"tags,omitempty"`
+}
+
+// clone returns the task with a copy of its tags.
+func (t Task) clone() Task {
+	if len(t.Tags) == 0 {
+		t.Tags = nil
+		return t
+	}
+	t.Tags = append([]string(nil), t.Tags...)
+	return t
 }
 
 // List keeps tasks in memory. The zero value is an empty list ready to use.
@@ -58,13 +73,20 @@ func (l *List) Add(text string) (Task, error) {
 // Clone returns a copy of the list that shares nothing with it, next ID
 // included.
 func (l *List) Clone() *List {
-	return &List{tasks: append([]Task(nil), l.tasks...), nextID: l.nextID}
+	return &List{tasks: l.Tasks(), nextID: l.nextID}
 }
 
 // Tasks returns a copy of the tasks in the order of the list: the order they
 // were added in, changed by Move, and the order of the file after Load.
 func (l *List) Tasks() []Task {
-	return append([]Task(nil), l.tasks...)
+	var out []Task
+	if l.tasks != nil {
+		out = make([]Task, len(l.tasks))
+	}
+	for i, t := range l.tasks {
+		out[i] = t.clone()
+	}
+	return out
 }
 
 // Done marks the task with the given ID as done.
@@ -81,7 +103,7 @@ func (l *List) SetDone(id int, done bool) (Task, error) {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}
 	l.tasks[i].Done = done
-	return l.tasks[i], nil
+	return l.tasks[i].clone(), nil
 }
 
 // index returns the position of the task with the given ID in the list.
@@ -104,7 +126,7 @@ func (l *List) Remove(id int) (Task, error) {
 	}
 	t := l.tasks[i]
 	l.tasks = append(l.tasks[:i], l.tasks[i+1:]...)
-	return t, nil
+	return t, nil // the task left the list, so its tags are not shared
 }
 
 // Edit replaces the text of the task with the given ID and returns the task.
@@ -120,7 +142,7 @@ func (l *List) Edit(id int, text string) (Task, error) {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}
 	l.tasks[i].Text = text
-	return l.tasks[i], nil
+	return l.tasks[i].clone(), nil
 }
 
 // Move puts the task with the given ID at the given place and returns it.
@@ -145,5 +167,100 @@ func (l *List) Move(id, place int) (Task, error) {
 		copy(l.tasks[from:to], l.tasks[from+1:to+1])
 	}
 	l.tasks[to] = t
-	return t, nil
+	return t.clone(), nil
+}
+
+// ErrInvalidTag is wrapped by the error Tag and Untag return for a tag that is
+// not valid, and by the error Load returns for one in a file.
+var ErrInvalidTag = errors.New("invalid tag")
+
+// ErrTooManyTags is wrapped by the error Tag returns when the task would have
+// more than MaxTags tags.
+var ErrTooManyTags = errors.New("too many tags")
+
+// MaxTags is the most tags a task can have.
+const MaxTags = 10
+
+// maxTagLen is the longest tag, in characters.
+const maxTagLen = 32
+
+// checkTag reports whether tag is valid as it is: 1 to 32 characters of a-z,
+// 0-9 and "-", not starting or ending with "-".
+func checkTag(tag, shown string) error {
+	ok := len(tag) >= 1 && len(tag) <= maxTagLen &&
+		tag[0] != '-' && tag[len(tag)-1] != '-'
+	for i := 0; ok && i < len(tag); i++ {
+		c := tag[i]
+		ok = c == '-' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+	}
+	if !ok {
+		return fmt.Errorf("tag %q: use 1 to %d characters of a-z, 0-9 and -, not starting or ending with -: %w", shown, maxTagLen, ErrInvalidTag)
+	}
+	return nil
+}
+
+// normalizeTags strips one leading "#" from each tag, checks them, and returns
+// them sorted without duplicates.
+func normalizeTags(tags []string) ([]string, error) {
+	out := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		stripped := strings.TrimPrefix(tag, "#")
+		if err := checkTag(stripped, tag); err != nil {
+			return nil, err
+		}
+		out = append(out, stripped)
+	}
+	sort.Strings(out)
+	return slices.Compact(out), nil
+}
+
+// Tag adds tags to the task with the given ID and returns the task. A tag is 1
+// to 32 characters of a-z, 0-9 and "-", not starting or ending with "-"; one
+// leading "#" is stripped. An invalid tag is an error wrapping ErrInvalidTag;
+// more than MaxTags tags on the task is an error wrapping ErrTooManyTags; an
+// unknown ID is ErrNotFound. On an error nothing changes. Duplicates collapse
+// and a tag the task has already is not an error. The tags stay sorted.
+func (l *List) Tag(id int, tags ...string) (Task, error) {
+	i, ok := l.index(id)
+	if !ok {
+		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	}
+	add, err := normalizeTags(tags)
+	if err != nil {
+		return Task{}, err
+	}
+	all := append(append([]string(nil), l.tasks[i].Tags...), add...)
+	sort.Strings(all)
+	all = slices.Compact(all)
+	if len(all) > MaxTags {
+		return Task{}, fmt.Errorf("task %d: %d tags, at most %d: %w", id, len(all), MaxTags, ErrTooManyTags)
+	}
+	if len(all) == 0 {
+		all = nil
+	}
+	l.tasks[i].Tags = all
+	return l.tasks[i].clone(), nil
+}
+
+// Untag removes tags from the task with the given ID and returns the task. The
+// tags are written as for Tag. Removing a tag the task does not have is not an
+// error. An invalid tag is an error wrapping ErrInvalidTag; an unknown ID is
+// ErrNotFound. On an error nothing changes.
+func (l *List) Untag(id int, tags ...string) (Task, error) {
+	i, ok := l.index(id)
+	if !ok {
+		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	}
+	drop, err := normalizeTags(tags)
+	if err != nil {
+		return Task{}, err
+	}
+	var keep []string
+	for _, tag := range l.tasks[i].Tags {
+		if _, found := slices.BinarySearch(drop, tag); !found {
+			keep = append(keep, tag)
+		}
+	}
+	l.tasks[i].Tags = keep
+	return l.tasks[i].clone(), nil
 }
