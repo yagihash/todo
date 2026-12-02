@@ -16,6 +16,19 @@ var LockTimeout = 5 * time.Second
 // use it to change things at that point.
 var afterLock func()
 
+// AutoBackup, when true, makes Update back up the existing file (as Backup
+// does, but under the lock Update already holds) just before it saves a change.
+// No backup is made when fn fails or the file does not exist yet. If the
+// backup fails, nothing is saved and Update returns the error. When a backup
+// for the same second already exists (ErrBackupExists), that one is kept as it
+// is and Update goes on without a new one, so a second update within the same
+// second is not backed up. The library does not read the environment: the
+// command sets this.
+var AutoBackup bool
+
+// backupClock is the clock of AutoBackup. Tests replace it.
+var backupClock = time.Now
+
 // lockPoll is the pause between two attempts to take the lock.
 const lockPoll = 5 * time.Millisecond
 
@@ -65,6 +78,13 @@ func Update(path string, fn func(*List) error) error {
 	}
 	if err := fn(l); err != nil {
 		return err
+	}
+	if AutoBackup {
+		if _, err := os.Stat(target); err == nil {
+			if _, err := backupLocked(path, target, backupClock()); err != nil && !errors.Is(err, ErrBackupExists) {
+				return fmt.Errorf("autobackup: %w", err)
+			}
+		}
 	}
 	return l.save(path, target)
 }

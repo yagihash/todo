@@ -226,6 +226,8 @@ It is not installed anywhere.
 The list is saved as JSON in `todo/todos.json` under the user config directory
 (`os.UserConfigDir`). Set `TODO_FILE` to use another file.
 
+Set `TODO_AUTOBACKUP=1` to make a backup (as `todo backup` does, same 10-backup limit) of the existing save file just before each command or `todo tui` change saves it. Any other value, or none, means no backup. If the backup fails, nothing is saved and the command exits with 1. Backups are named by the second, so a second change in the same second keeps the first backup and makes no new one.
+
 The file is an object with the tasks and the counter for the next ID, for
 example `{"next_id": 3, "tasks": [...]}`. The counter is kept so that the ID of
 a removed task is never given to a new one, also across runs. A file in the old
