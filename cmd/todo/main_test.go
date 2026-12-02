@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -506,5 +507,67 @@ func TestMoveErrors(t *testing.T) {
 		if code != 1 || out != "" || errs != tt.msg {
 			t.Errorf("%v: code=%d out=%q err=%q", tt.args, code, out, errs)
 		}
+	}
+}
+
+func TestTagUntag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "buy milk")
+	if code, out, errs := runCmd(t, path, "tag", "1", "home", "#shop"); code != 0 || out != "1  [ ] buy milk\n" || errs != "" {
+		t.Fatalf("tag: code=%d out=%q err=%q", code, out, errs)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), `"home"`) || !strings.Contains(string(raw), `"shop"`) {
+		t.Fatalf("tags not saved: %s", raw)
+	}
+	if code, out, _ := runCmd(t, path, "untag", "1", "home"); code != 0 || out != "1  [ ] buy milk\n" {
+		t.Fatalf("untag: code=%d out=%q", code, out)
+	}
+	raw, _ = os.ReadFile(path)
+	if strings.Contains(string(raw), `"home"`) || !strings.Contains(string(raw), `"shop"`) {
+		t.Fatalf("untag result: %s", raw)
+	}
+}
+
+func TestTagErrors(t *testing.T) {
+	eleven := []string{"tag", "1"}
+	for i := 0; i < 10; i++ {
+		eleven = append(eleven, "t"+strconv.Itoa(i))
+	}
+	tests := []struct {
+		name string
+		args []string
+		code int
+		want string // the exact first line of stderr
+	}{
+		{"tag invalid", []string{"tag", "1", "Bad"}, 1, "todo: tag \"Bad\": use 1 to 32 characters of a-z, 0-9 and -, not starting or ending with -: invalid tag"},
+		{"untag invalid", []string{"untag", "1", "a_b"}, 1, "todo: tag \"a_b\": use 1 to 32 characters of a-z, 0-9 and -, not starting or ending with -: invalid tag"},
+		{"tag too many", eleven, 1, "todo: task 1: 11 tags, at most 10: too many tags"},
+		{"tag unknown ID", []string{"tag", "9", "x"}, 1, "todo: task 9: not found"},
+		{"untag unknown ID", []string{"untag", "9", "x"}, 1, "todo: task 9: not found"},
+		{"tag no args", []string{"tag"}, 2, "todo: tag: expected an ID and at least one tag"},
+		{"tag no tag", []string{"tag", "1"}, 2, "todo: tag: expected an ID and at least one tag"},
+		{"untag no tag", []string{"untag", "1"}, 2, "todo: untag: expected an ID and at least one tag"},
+		{"tag bad ID", []string{"tag", "abc", "x"}, 2, "todo: tag: invalid ID \"abc\""},
+		{"untag bad ID", []string{"untag", "abc", "x"}, 2, "todo: untag: invalid ID \"abc\""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "todos.json")
+			runCmd(t, path, "add", "a")
+			runCmd(t, path, "tag", "1", "keep")
+			before, _ := os.ReadFile(path)
+			code, out, errs := runCmd(t, path, tt.args...)
+			first, rest, _ := strings.Cut(errs, "\n")
+			if code != tt.code || out != "" || first != tt.want {
+				t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+			}
+			if (tt.code == 2) != strings.HasPrefix(rest, "usage:") || (tt.code == 1 && rest != "") {
+				t.Fatalf("usage printing wrong: %q", errs)
+			}
+			if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+				t.Fatalf("file changed:\n%s\n%s", before, after)
+			}
+		})
 	}
 }

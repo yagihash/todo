@@ -4,7 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"testing"
 )
 
@@ -74,7 +74,7 @@ func FuzzLoad(f *testing.F) {
 		if err != nil {
 			t.Fatalf("Load after Save: %v", err)
 		}
-		if !slices.Equal(tasks, l2.Tasks()) {
+		if !reflect.DeepEqual(tasks, l2.Tasks()) {
 			t.Fatalf("round trip changed tasks: %v -> %v", tasks, l2.Tasks())
 		}
 	})

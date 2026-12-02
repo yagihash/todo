@@ -21,6 +21,7 @@ Or run it directly: `go run ./cmd/todo list`.
 - `todo remove ID` removes a task and prints it.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
 - `todo move ID POS` moves a task to line POS of what `todo list` shows (counted from 1) and prints it. POS must be between 1 and the number of tasks; moving a task to the place it already has changes nothing and is not an error.
+- `todo tag ID TAG...` adds one or more tags to a task and prints it; `todo untag ID TAG...` removes them. A tag is 1 to 32 characters of lowercase letters, digits and `-`, not starting or ending with `-`; a leading `#` is optional and dropped. A task has at most 10 tags. Tags already there (or missing, for `untag`) are not an error. Nothing changes when a command fails. A missing ID or tag, or an ID that is not a number, prints the usage and exits with 2.
 - `todo tui` opens a terminal UI to browse, add, edit and remove tasks.
 - `todo completion SHELL` prints the completion script of `bash`, `zsh` or `fish` (see [Completion](#completion)).
 
@@ -38,6 +39,10 @@ $ todo list
 $ todo add "walk dog"
 2  [ ] walk dog
 $ todo edit 2 "walk the dog"
+2  [ ] walk the dog
+$ todo tag 2 home #pets
+2  [ ] walk the dog
+$ todo untag 2 home
 2  [ ] walk the dog
 $ todo remove 1
 1  [x] buy milk
@@ -88,7 +93,7 @@ Errors go to standard error with exit code 1. `todo` with no arguments prints th
 
 `todo completion SHELL` prints a completion script. It completes the commands,
 the flags of `list`, the shells of `completion`, and the IDs of `done`,
-`remove`, `edit` and `move` (with the text of each task as the hint, where the
+`remove`, `edit`, `move`, `tag` and `untag` (with the text of each task as the hint, where the
 shell shows one). Load it in the shell you use:
 
 ```sh
@@ -153,7 +158,7 @@ removed when no `todo` is running.
 ## Several processes at once
 
 Several `todo` processes may be used at the same time, for example `todo add`
-in two terminals while `todo tui` is open. `add`, `done`, `remove`, `edit` and `move`
+in two terminals while `todo tui` is open. `add`, `done`, `remove`, `edit`, `move`, `tag` and `untag`
 take a lock on a file next to the list (`todos.json.lock`) for their whole
 read, change and save, so no update is lost. `todo list` does not wait for the
 lock and never sees a half-written file. If the lock is not free after 5
