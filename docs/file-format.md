@@ -173,3 +173,27 @@ end, even to a missing file, which is then created, with its directory) and the
 file at the end is replaced; the link stays a link. The temporary file and the
 lock file are next to that target, not next to the link. A loop of links is an
 error.
+
+## Export formats
+
+`todo.Export` writes the open list (`tasks`; not the archive or the trash) in
+one of four formats. These are for other tools; they are not the save file and
+cannot be read back. Every format keeps the order of the list and ends each
+line with `\n`.
+
+- `json`: an array of objects with `id`, `text`, `done`, `tags` (an array,
+  `[]` for none), `priority` (`high`, `normal` or `low`), `note` (`""` for
+  none) and `due` (`YYYY-MM-DD`, `""` for none), indented by two spaces. An
+  empty list is `[]`. There is no `next_id` and no archive.
+- `csv`: the header `id,text,done,tags,priority,due,note`, then one row per
+  task, quoted by `encoding/csv` where a field holds a comma, a quote or a
+  newline. Tags are joined with a space, `done` is `true` or `false`, priority
+  is `normal` for the default, and `due` is `YYYY-MM-DD` or empty. No BOM.
+- `md`: one line per task, `- [ ] text` or `- [x] text`, then ` #tag` for each
+  tag and ` (due YYYY-MM-DD)` when set. Text is passed through `Safe`. Notes
+  are not written.
+- `todotxt`: the [todo.txt](https://github.com/todotxt/todo.txt) convention,
+  one line per task: `x ` when done, then `(A)` for high priority or `(C)` for
+  low (none for normal), the text, ` +tag` for each tag and ` due:YYYY-MM-DD`
+  when set. Notes are not written. Dates of creation and completion are not
+  written, as they are not kept.
