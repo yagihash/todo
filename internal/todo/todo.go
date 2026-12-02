@@ -14,6 +14,27 @@ import (
 // ErrEmptyText is returned by Add and Edit when the text is empty or only white space.
 var ErrEmptyText = errors.New("text is empty")
 
+// MaxTextLen is the longest task text, counted in Unicode code points (runes)
+// after the text is trimmed. A file whose tasks are longer still loads; Edit
+// makes such a text shorter, and Add and Edit refuse a longer one.
+const MaxTextLen = 200
+
+// ErrTextTooLong is wrapped by the error Add and Edit return for a text longer
+// than MaxTextLen runes.
+var ErrTextTooLong = errors.New("text too long")
+
+// checkText trims text and returns it, or an error if it is empty or too long.
+func checkText(text string) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", ErrEmptyText
+	}
+	if n := utf8.RuneCountInString(text); n > MaxTextLen {
+		return "", fmt.Errorf("text is %d characters, at most %d: %w", n, MaxTextLen, ErrTextTooLong)
+	}
+	return text, nil
+}
+
 // ErrNotFound is returned when no task has the given ID.
 var ErrNotFound = errors.New("not found")
 
@@ -69,9 +90,9 @@ type List struct {
 // list's next ID; an ID given out once is not given again (Load and Save keep
 // the counter in the file).
 func (l *List) Add(text string) (Task, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return Task{}, ErrEmptyText
+	text, err := checkText(text)
+	if err != nil {
+		return Task{}, err
 	}
 	if l.nextID >= MaxID {
 		return Task{}, fmt.Errorf("add a task: the largest ID %d is used: %w", MaxID, ErrFull)
@@ -146,12 +167,13 @@ func (l *List) Remove(id int) (Task, error) {
 }
 
 // Edit replaces the text of the task with the given ID and returns the task.
-// The text is trimmed and must not be empty (ErrEmptyText). The done flag is
+// The text is trimmed and must not be empty (ErrEmptyText) or longer than
+// MaxTextLen runes (ErrTextTooLong). The done flag is
 // kept.
 func (l *List) Edit(id int, text string) (Task, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return Task{}, ErrEmptyText
+	text, err := checkText(text)
+	if err != nil {
+		return Task{}, err
 	}
 	i, ok := l.index(id)
 	if !ok {

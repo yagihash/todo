@@ -300,7 +300,7 @@ func (m *Model) save(focus int, fn func(*todo.List) error) error {
 		focus = tasks[idx].ID
 	}
 	err := todo.Update(m.path, fn)
-	if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) {
+	if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) || errors.Is(err, todo.ErrTextTooLong) {
 		return err
 	}
 	l, lerr := todo.Load(m.path)
@@ -436,7 +436,7 @@ func (m *Model) confirm() {
 			}
 		}
 	}
-	if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) {
+	if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) || errors.Is(err, todo.ErrTextTooLong) {
 		return
 	}
 	m.mode = mode{}

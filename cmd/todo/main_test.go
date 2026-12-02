@@ -1190,6 +1190,32 @@ func TestStatsErrors(t *testing.T) {
 	}
 }
 
+func TestTextTooLong(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	atLimit := strings.Repeat("あ", todo.MaxTextLen)
+	if code, _, errs := runCmd(t, path, "add", atLimit); code != 0 {
+		t.Fatalf("add at the limit: code=%d err=%q", code, errs)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", atLimit + "a"}, {"edit", "1", atLimit + "a"}} {
+		code, out, errs := runCmd(t, path, args...)
+		want := "todo: text is 201 characters, at most 200: text too long\n"
+		if code != 1 || out != "" || errs != want {
+			t.Fatalf("%v: code=%d out=%q err=%q", args, code, out, errs)
+		}
+		after, _ := os.ReadFile(path)
+		if !bytes.Equal(before, after) {
+			t.Fatalf("%v changed the file", args)
+		}
+	}
+	if code, _, errs := runCmd(t, path, "edit", "1", atLimit); code != 0 {
+		t.Fatalf("edit at the limit: code=%d err=%q", code, errs)
+	}
+}
+
 func TestStatsBars(t *testing.T) {
 	setClock(t, 2026, time.March, 12)
 	t.Setenv("COLUMNS", "")
