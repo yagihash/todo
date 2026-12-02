@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1092,5 +1093,67 @@ func TestListDueErrors(t *testing.T) {
 		if tt.code == 2 && !strings.Contains(errs, "usage:") {
 			t.Fatalf("%v: no usage: %q", tt.args, errs)
 		}
+	}
+}
+
+func TestStats(t *testing.T) {
+	setClock(t, 2026, time.March, 12)
+	path := filepath.Join(t.TempDir(), "todos.json")
+
+	code, out, errs := runCmd(t, path, "stats")
+	if want := "total    0\ndone     0\nopen     0\noverdue  0\n"; code != 0 || out != want || errs != "" {
+		t.Fatalf("empty: code=%d out=%q err=%q", code, out, errs)
+	}
+	code, out, _ = runCmd(t, path, "stats", "--json")
+	if want := `{"total":0,"done":0,"open":0,"overdue":0,"tags":[]}` + "\n"; code != 0 || out != want {
+		t.Fatalf("empty json: code=%d out=%q", code, out)
+	}
+
+	for _, a := range [][]string{
+		{"add", "a"}, {"add", "b"}, {"add", "c"}, {"add", "d"},
+		{"due", "1", "2026-03-11"}, {"due", "2", "2026-03-12"}, {"due", "3", "2026-01-01"},
+		{"done", "3"}, {"tag", "1", "home", "x"}, {"tag", "2", "home"},
+	} {
+		if code, _, errs := runCmd(t, path, a...); code != 0 {
+			t.Fatalf("%v: %d %q", a, code, errs)
+		}
+	}
+	code, out, errs = runCmd(t, path, "stats")
+	want := "total    4\ndone     1\nopen     3\noverdue  1\n#home    2\n#x       1\n"
+	if code != 0 || out != want || errs != "" {
+		t.Fatalf("stats: code=%d out=%q err=%q", code, out, errs)
+	}
+
+	code, out, _ = runCmd(t, path, "stats", "--json")
+	var got struct {
+		Total, Done, Open, Overdue int
+		Tags                       []struct {
+			Tag   string
+			Count int
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || code != 0 || !strings.HasSuffix(out, "}\n") {
+		t.Fatalf("json: code=%d out=%q err=%v", code, out, err)
+	}
+	if got.Total != 4 || got.Done != 1 || got.Open != 3 || got.Overdue != 1 || len(got.Tags) != 2 ||
+		got.Tags[0].Tag != "home" || got.Tags[0].Count != 2 || got.Tags[1].Tag != "x" || got.Tags[1].Count != 1 {
+		t.Fatalf("json: %+v", got)
+	}
+}
+
+func TestStatsErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for _, args := range [][]string{{"stats", "x"}, {"stats", "--bad"}, {"stats", "--json", "x"}} {
+		code, out, errs := runCmd(t, path, args...)
+		if code != 2 || out != "" || !strings.Contains(errs, "usage:") {
+			t.Errorf("%v: code=%d out=%q err=%q", args, code, out, errs)
+		}
+	}
+	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := runCmd(t, path, "stats")
+	if code != 1 || out != "" || !strings.HasPrefix(errs, "todo: ") || strings.Count(errs, "\n") != 1 {
+		t.Errorf("broken: code=%d out=%q err=%q", code, out, errs)
 	}
 }

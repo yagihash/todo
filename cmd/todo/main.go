@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -77,6 +79,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return find(args[1:], stdout, stderr, path)
 	case "due":
 		return due(args[1:], stdout, stderr, path)
+	case "stats":
+		return stats(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
@@ -800,6 +804,71 @@ func due(args []string, stdout, stderr io.Writer, path string) int {
 		fmt.Fprintf(stdout, "cleared the due date of task %d\n", t.ID)
 	} else {
 		fmt.Fprintf(stdout, "task %d is due %s\n", t.ID, t.Due)
+	}
+	return 0
+}
+
+// stats prints the counts of the tasks (todo.List.Stats) as a table, or as one
+// JSON object with --json. Overdue is counted against now, the clock of list.
+// An argument other than --json is a usage error (exit 2).
+func stats(args []string, stdout, stderr io.Writer, path string) int {
+	asJSON := false
+	for _, a := range args {
+		if a == "--json" {
+			asJSON = true
+			continue
+		}
+		msg := fmt.Sprintf("stats: unexpected argument %q", a)
+		if len(a) > 1 && strings.HasPrefix(a, "-") {
+			msg = fmt.Sprintf("stats: unknown flag %q", a)
+		}
+		fmt.Fprintln(stderr, "todo:", todo.Safe(msg))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	s := l.Stats(now())
+	if asJSON {
+		type tagJSON struct {
+			Tag   string `json:"tag"`
+			Count int    `json:"count"`
+		}
+		out := struct {
+			Total   int       `json:"total"`
+			Done    int       `json:"done"`
+			Open    int       `json:"open"`
+			Overdue int       `json:"overdue"`
+			Tags    []tagJSON `json:"tags"`
+		}{s.Total, s.Done, s.Open, s.Overdue, []tagJSON{}}
+		for _, tc := range s.Tags {
+			out.Tags = append(out.Tags, tagJSON{tc.Tag, tc.Count})
+		}
+		b, err := json.Marshal(out)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprintf(stdout, "%s\n", b)
+		return 0
+	}
+	type row struct {
+		label string
+		n     int
+	}
+	rows := []row{{"total", s.Total}, {"done", s.Done}, {"open", s.Open}, {"overdue", s.Overdue}}
+	for _, tc := range s.Tags {
+		rows = append(rows, row{"#" + todo.Safe(tc.Tag), tc.Count})
+	}
+	lw, nw := 0, 0
+	for _, r := range rows {
+		lw = max(lw, utf8.RuneCountInString(r.label))
+		nw = max(nw, len(strconv.Itoa(r.n)))
+	}
+	for _, r := range rows {
+		pad := strings.Repeat(" ", lw-utf8.RuneCountInString(r.label))
+		fmt.Fprintf(stdout, "%s%s  %*d\n", r.label, pad, nw, r.n)
 	}
 	return 0
 }
