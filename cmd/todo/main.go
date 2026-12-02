@@ -100,6 +100,13 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return help(args[1:], stdout, stderr)
 	case "version":
 		return versionCmd(args[1:], stdout, stderr)
+	case "man":
+		if len(args) != 1 {
+			fmt.Fprintln(stderr, "todo: man: expected no arguments")
+			return 2
+		}
+		fmt.Fprint(stdout, manText())
+		return 0
 	case "completion":
 		return completion(args[1:], stdout, stderr)
 	default:
