@@ -65,6 +65,9 @@ type Task struct {
 	// Due is the due date, saved as "YYYY-MM-DD"; the zero Date is none and is
 	// saved without the field. Use SetDue to change it.
 	Due Date `json:"due,omitzero"`
+	// Repeat is the repeat rule ("daily", "weekly", "monthly" or "every Nd");
+	// "" is none and is saved without the field. Use SetRepeat to change it.
+	Repeat string `json:"repeat,omitempty"`
 }
 
 // clone returns the task with a copy of its tags.
@@ -129,11 +132,19 @@ func (l *List) Done(id int) error {
 }
 
 // SetDone sets the done flag of the task with the given ID and returns the
-// task. Setting the state the task already has is not an error.
+// task. Setting the state the task already has is not an error. When a task
+// with a repeat rule becomes done, the next one is added after it; see
+// SetRepeat. On an error nothing changes, and the returned task is the one
+// marked done.
 func (l *List) SetDone(id int, done bool) (Task, error) {
 	i, ok := l.index(id)
 	if !ok {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	}
+	if done && !l.tasks[i].Done && l.tasks[i].Repeat != "" {
+		if err := l.addNextRepeat(i); err != nil {
+			return Task{}, err
+		}
 	}
 	l.tasks[i].Done = done
 	return l.tasks[i].clone(), nil
