@@ -41,6 +41,9 @@ type fileData struct {
 	NextID   int    `json:"next_id"`
 	Tasks    []Task `json:"tasks"`
 	Archived []Task `json:"archived,omitempty"`
+	// Trash holds the removed tasks with their removal time; a file without
+	// it has an empty trash.
+	Trash []TrashedTask `json:"trash,omitempty"`
 }
 
 // Load reads the list from the JSON file at path. A missing file is an empty
@@ -87,10 +90,24 @@ func load(path, target string) (*List, error) {
 	if err != nil {
 		return nil, fmt.Errorf("archived: %w", err)
 	}
-	if err := checkAcrossArchive(path, fd.Tasks, fd.Archived); err != nil {
+	trashed := make([]Task, len(fd.Trash))
+	for i, t := range fd.Trash {
+		trashed[i] = t.Task
+	}
+	maxTrash, err := checkTasks(path, trashed)
+	if err != nil {
+		return nil, fmt.Errorf("trash: %w", err)
+	}
+	if err := checkAcrossArchive(path, "archived", fd.Tasks, fd.Archived); err != nil {
 		return nil, err
 	}
-	maxID = max(maxID, maxArchived)
+	if err := checkAcrossArchive(path, "trashed", fd.Tasks, trashed); err != nil {
+		return nil, err
+	}
+	if err := checkAcrossArchive(path, "trashed", fd.Archived, trashed); err != nil {
+		return nil, err
+	}
+	maxID = max(maxID, maxArchived, maxTrash)
 	counter := maxID
 	if current {
 		if counter, err = counterFor(path, fd.NextID, maxID); err != nil {
@@ -99,10 +116,19 @@ func load(path, target string) (*List, error) {
 	}
 	normalizeTasks(fd.Tasks)
 	normalizeTasks(fd.Archived)
+	normalizeTasks(trashed)
+	for i := range fd.Trash {
+		fd.Trash[i].Task = trashed[i]
+	}
 	if len(fd.Archived) == 0 {
 		fd.Archived = nil
 	}
-	return &List{tasks: fd.Tasks, archived: fd.Archived, nextID: counter}, nil
+	if len(fd.Trash) == 0 {
+		fd.Trash = nil
+	}
+	l := &List{tasks: fd.Tasks, archived: fd.Archived, trash: fd.Trash, nextID: counter}
+	l.expire()
+	return l, nil
 }
 
 // normalizeTasks applies the loading rules that are not errors: normal
@@ -120,8 +146,9 @@ func normalizeTasks(tasks []Task) {
 	}
 }
 
-// checkAcrossArchive checks that no ID is in both the tasks and the archive.
-func checkAcrossArchive(path string, tasks, archived []Task) error {
+// checkAcrossArchive checks that no ID is in both tasks and other; what names
+// other in the error ("archived" or "trashed").
+func checkAcrossArchive(path, what string, tasks, archived []Task) error {
 	if len(archived) == 0 {
 		return nil
 	}
@@ -131,7 +158,7 @@ func checkAcrossArchive(path string, tasks, archived []Task) error {
 	}
 	for i, t := range archived {
 		if ids[t.ID] {
-			return fmt.Errorf("%s: archived task %d: duplicate ID %d (also in tasks): %w", path, i+1, t.ID, ErrInvalidFile)
+			return fmt.Errorf("%s: %s task %d: duplicate ID %d (also in another list): %w", path, what, i+1, t.ID, ErrInvalidFile)
 		}
 	}
 	return nil
@@ -260,7 +287,7 @@ func resolveLink(path string) (string, error) {
 
 // Save writes the list to path as JSON in the current format, an object with
 // next_id and tasks (the tasks in the order of the list) and, when the
-// archive is not empty, archived, so the first save of
+// archive is not empty, archived, and, when the trash is not empty, trash, so the first save of
 // an old file upgrades it. It creates the directory (mode 0700) when it is
 // missing, and replaces the file (mode 0600) atomically: it writes a temporary
 // file in the same directory, renames it and syncs the directory (not on
@@ -296,7 +323,7 @@ func (l *List) save(path, target string) error {
 	if tasks == nil {
 		tasks = []Task{}
 	}
-	data, err := json.MarshalIndent(fileData{NextID: l.nextID + 1, Tasks: tasks, Archived: l.archived}, "", "  ")
+	data, err := json.MarshalIndent(fileData{NextID: l.nextID + 1, Tasks: tasks, Archived: l.archived, Trash: l.trash}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode for %s: %w", name, err)
 	}
