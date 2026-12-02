@@ -54,19 +54,19 @@ func TestListProperties(t *testing.T) {
 func propRun(seed uint64, path string, save bool) error {
 	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 	l := &List{}
-	var model, archModel []Task
+	var model, archModel, trashModel []Task
 	maxGiven := 0
 	ops := 1 + rng.IntN(propMaxOps)
 
 	for step := 1; step <= ops; step++ {
 		before := l.Clone()
-		desc, failed, problem := propApply(rng, l, &model, &archModel, &maxGiven)
+		desc, failed, problem := propApply(rng, l, &model, &archModel, &trashModel, &maxGiven)
 		where := fmt.Sprintf("step %d, %s", step, desc)
 		if problem != nil {
 			return fmt.Errorf("%s: %v", where, problem)
 		}
 
-		if failed && (!sameTasks(l.Tasks(), before.Tasks()) || !sameTasks(l.Archived(), before.Archived()) || l.nextID != before.nextID) {
+		if failed && (!sameTasks(l.Tasks(), before.Tasks()) || !sameTasks(l.Archived(), before.Archived()) || len(l.Trash()) != len(before.Trash()) || l.nextID != before.nextID) {
 			return fmt.Errorf("%s: failed but changed the list: before %v/%d, after %v/%d",
 				where, before.Tasks(), before.nextID, l.Tasks(), l.nextID)
 		}
@@ -76,8 +76,15 @@ func propRun(seed uint64, path string, save bool) error {
 		if got := l.Archived(); !sameTasks(got, archModel) {
 			return fmt.Errorf("%s: archive %v differs from the model %v", where, got, archModel)
 		}
+		var gotTrash []Task
+		for _, tt := range l.Trash() {
+			gotTrash = append(gotTrash, tt.Task)
+		}
+		if !sameTasks(gotTrash, trashModel) {
+			return fmt.Errorf("%s: trash %v differs from the model %v", where, gotTrash, trashModel)
+		}
 		seen := map[int]bool{}
-		for _, task := range append(l.Tasks(), l.Archived()...) {
+		for _, task := range slices.Concat(l.Tasks(), l.Archived(), gotTrash) {
 			if task.ID <= 0 || seen[task.ID] {
 				return fmt.Errorf("%s: ID %d is not positive or not unique across tasks and archive in %v and %v", where, task.ID, l.Tasks(), l.Archived())
 			}
@@ -126,7 +133,7 @@ func propRoundTrip(l *List, path string) error {
 // model, and keeps the largest given ID up to date. It returns a description,
 // whether the operation returned an error, and a problem when that does not
 // match what the model expects.
-func propApply(rng *rand.Rand, l *List, model, archModel *[]Task, maxGiven *int) (desc string, failed bool, problem error) {
+func propApply(rng *rand.Rand, l *List, model, archModel, trashModel *[]Task, maxGiven *int) (desc string, failed bool, problem error) {
 	// pick returns the ID of a task in the model about half of the time, and
 	// otherwise any ID, which may be unknown, zero or negative.
 	pick := func() int {
@@ -143,7 +150,7 @@ func propApply(rng *rand.Rand, l *List, model, archModel *[]Task, maxGiven *int)
 
 	var err error
 	var wantFail bool
-	switch rng.IntN(8) {
+	switch rng.IntN(10) {
 	case 0:
 		desc = fmt.Sprintf("Add(%q)", text)
 		var task Task
@@ -160,6 +167,7 @@ func propApply(rng *rand.Rand, l *List, model, archModel *[]Task, maxGiven *int)
 		_, err = l.Remove(id)
 		wantFail = i < 0
 		if !wantFail {
+			*trashModel = append(*trashModel, (*model)[i])
 			*model = slices.Delete(*model, i, i+1)
 		}
 	case 2:
@@ -223,6 +231,24 @@ func propApply(rng *rand.Rand, l *List, model, archModel *[]Task, maxGiven *int)
 		}
 		*model = keep
 		*archModel = append(*archModel, want...)
+		return desc, false, problem
+	case 7:
+		id := pick()
+		desc = fmt.Sprintf("Restore(%d)", id)
+		i := slices.IndexFunc(*trashModel, func(t Task) bool { return t.ID == id })
+		_, err = l.Restore(id)
+		wantFail = i < 0
+		if !wantFail {
+			*model = append(*model, (*trashModel)[i])
+			*trashModel = slices.Delete(*trashModel, i, i+1)
+		}
+	case 8:
+		desc = "Purge()"
+		want := len(*trashModel)
+		if got := l.Purge(); got != want {
+			problem = fmt.Errorf("returned %d, want %d", got, want)
+		}
+		*trashModel = nil
 		return desc, false, problem
 	default:
 		id := pick()

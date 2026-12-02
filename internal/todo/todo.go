@@ -81,7 +81,8 @@ func (t Task) clone() Task {
 // It is not safe for concurrent use.
 type List struct {
 	tasks    []Task
-	archived []Task // done tasks moved out of tasks by Archive; see archive.go
+	archived []Task        // done tasks moved out of tasks by Archive; see archive.go
+	trash    []TrashedTask // removed tasks kept for TrashTTL; see trash.go
 	nextID   int
 }
 
@@ -105,7 +106,7 @@ func (l *List) Add(text string) (Task, error) {
 // Clone returns a copy of the list that shares nothing with it, next ID
 // included.
 func (l *List) Clone() *List {
-	return &List{tasks: l.Tasks(), archived: l.Archived(), nextID: l.nextID}
+	return &List{tasks: l.Tasks(), archived: l.Archived(), trash: l.cloneTrash(), nextID: l.nextID}
 }
 
 // Tasks returns a copy of the tasks in the order of the list: the order they
@@ -148,7 +149,9 @@ func (l *List) index(id int) (int, bool) {
 	return -1, false
 }
 
-// Remove deletes the task with the given ID and returns it. The ID is not given
+// Remove moves the task with the given ID to the trash, with the time of the
+// clock, and returns it; Restore puts it back and tasks removed 30 days or more
+// ago are dropped (see Trash). The ID is not given
 // to a later task: the next ID of the list is not lowered, and Save keeps it in
 // the file, so this holds across runs too.
 func (l *List) Remove(id int) (Task, error) {
@@ -156,9 +159,11 @@ func (l *List) Remove(id int) (Task, error) {
 	if !ok {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}
+	l.expire()
 	t := l.tasks[i]
 	l.tasks = append(l.tasks[:i], l.tasks[i+1:]...)
-	return t, nil // the task left the list, so its tags are not shared
+	l.trash = append(l.trash, TrashedTask{Task: t, RemovedAt: clock().Round(0).UTC()})
+	return t.clone(), nil
 }
 
 // Edit replaces the text of the task with the given ID and returns the task.

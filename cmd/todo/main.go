@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yagihash/todo/internal/todo"
 	"github.com/yagihash/todo/internal/tui"
@@ -57,6 +57,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return add(args[1:], stdout, stderr, path)
 	case "list":
 		return list(args[1:], stdout, stderr, path)
+	case "archive":
+		return archive(args[1:], stdout, stderr, path)
 	case "done":
 		return done(args[1:], stdout, stderr, path)
 	case "remove":
@@ -191,7 +193,7 @@ func add(args []string, stdout, stderr io.Writer, path string) int {
 }
 
 func list(args []string, stdout, stderr io.Writer, path string) int {
-	var open, doneOnly, noSummary, overdueOnly bool
+	var open, doneOnly, noSummary, overdueOnly, archived bool
 	var dueBefore string
 	var haveDueBefore bool
 	var tags []string
@@ -234,6 +236,8 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 			doneOnly = true
 		case a == "--no-summary":
 			noSummary = true
+		case a == "--archived":
+			archived = true
 		case a == "--overdue":
 			overdueOnly = true
 		case a == "--due-before":
@@ -278,6 +282,9 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 	if open && doneOnly {
 		return fail(stderr, fmt.Errorf("list: --open and --done cannot be used together"))
 	}
+	if archived && (open || doneOnly || overdueOnly || haveDueBefore) {
+		return usageErr(fmt.Errorf("list: --archived cannot be used with --open, --done, --overdue or --due-before"))
+	}
 	t0 := now()
 	today, err := todo.ParseDue("today", t0)
 	if err != nil {
@@ -294,6 +301,9 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 		return fail(stderr, err)
 	}
 	tasks := l.Tasks()
+	if archived {
+		tasks = l.Archived()
+	}
 	if overdueOnly || haveDueBefore {
 		var shown []todo.Task
 		for _, t := range tasks {
@@ -411,6 +421,35 @@ func find(args []string, stdout, stderr io.Writer, path string) int {
 	if len(found) == 0 {
 		return 1
 	}
+	return 0
+}
+
+// errNothingToArchive ends the update of archive without a save.
+var errNothingToArchive = errors.New("nothing to archive")
+
+// archive moves every done task to the archive. Arguments are a usage error.
+func archive(args []string, stdout, stderr io.Writer, path string) int {
+	if len(args) > 0 {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(fmt.Sprintf("archive: unexpected argument %q", args[0])))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	n := 0
+	err := todo.Update(path, func(l *todo.List) error {
+		n = len(l.Archive())
+		if n == 0 {
+			return errNothingToArchive
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errNothingToArchive) {
+		return fail(stderr, err)
+	}
+	word := "tasks"
+	if n == 1 {
+		word = "task"
+	}
+	fmt.Fprintf(stdout, "archived %d %s\n", n, word)
 	return 0
 }
 
@@ -813,14 +852,32 @@ func due(args []string, stdout, stderr io.Writer, path string) int {
 // An argument other than --json is a usage error (exit 2).
 func stats(args []string, stdout, stderr io.Writer, path string) int {
 	asJSON := false
-	for _, a := range args {
+	width := statsDefaultWidth()
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if a == "--json" {
 			asJSON = true
 			continue
 		}
-		msg := fmt.Sprintf("stats: unexpected argument %q", a)
-		if len(a) > 1 && strings.HasPrefix(a, "-") {
+		var msg string
+		if v, ok := strings.CutPrefix(a, "--width="); ok || a == "--width" {
+			if !ok {
+				if i+1 < len(args) {
+					i++
+					v = args[i]
+				} else {
+					v = ""
+				}
+			}
+			if n, err := strconv.Atoi(v); err == nil && n >= statsMinWidth && n <= statsMaxWidth {
+				width = n
+				continue
+			}
+			msg = fmt.Sprintf("stats: --width needs an integer from %d to %d, got %q", statsMinWidth, statsMaxWidth, v)
+		} else if len(a) > 1 && strings.HasPrefix(a, "-") {
 			msg = fmt.Sprintf("stats: unknown flag %q", a)
+		} else {
+			msg = fmt.Sprintf("stats: unexpected argument %q", a)
 		}
 		fmt.Fprintln(stderr, "todo:", todo.Safe(msg))
 		fmt.Fprint(stderr, usage)
@@ -863,12 +920,35 @@ func stats(args []string, stdout, stderr io.Writer, path string) int {
 	}
 	lw, nw := 0, 0
 	for _, r := range rows {
-		lw = max(lw, utf8.RuneCountInString(r.label))
+		lw = max(lw, ansi.StringWidth(r.label))
 		nw = max(nw, len(strconv.Itoa(r.n)))
 	}
+	// The longest bar (count == total) fills what is left of the width after
+	// the label, two spaces, the count and one space. A label so long that
+	// nothing is left gets no bars.
+	barMax := max(width-lw-2-nw-1, 0)
 	for _, r := range rows {
-		pad := strings.Repeat(" ", lw-utf8.RuneCountInString(r.label))
-		fmt.Fprintf(stdout, "%s%s  %*d\n", r.label, pad, nw, r.n)
+		pad := strings.Repeat(" ", lw-ansi.StringWidth(r.label))
+		line := fmt.Sprintf("%s%s  %*d", r.label, pad, nw, r.n)
+		if r.label != "total" && r.n > 0 && s.Total > 0 && barMax > 0 {
+			line += " " + strings.Repeat("█", max(r.n*barMax/s.Total, 1))
+		}
+		fmt.Fprintln(stdout, line)
 	}
 	return 0
+}
+
+const (
+	statsMinWidth = 20
+	statsMaxWidth = 1000
+)
+
+// statsDefaultWidth is the width of the stats bars without --width: COLUMNS
+// when it is a valid integer from statsMinWidth to statsMaxWidth, else 80. The standard
+// library cannot ask the terminal for its size portably.
+func statsDefaultWidth() int {
+	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n >= statsMinWidth && n <= statsMaxWidth {
+		return n
+	}
+	return 80
 }
