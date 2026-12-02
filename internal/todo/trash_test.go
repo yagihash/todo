@@ -191,3 +191,14 @@ func TestLoadCounterCountsExpiredTrash(t *testing.T) {
 		t.Errorf("ID = %d, want 8", a.ID)
 	}
 }
+
+func TestLoadTrashWithoutRemovedAt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todo.json")
+	data := `{"next_id":2,"tasks":[],"trash":[{"id":1,"text":"x"}]}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); !errors.Is(err, ErrInvalidFile) {
+		t.Errorf("err %v, want ErrInvalidFile", err)
+	}
+}

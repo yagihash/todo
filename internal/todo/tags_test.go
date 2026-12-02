@@ -258,3 +258,13 @@ func TestLoadTagErrorForm(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestTagRejectsControlCharacters(t *testing.T) {
+	l := &List{}
+	task, _ := l.Add("x")
+	for _, tag := range []string{"a\x1bb", "\x1b[31m", "a b", "a\x7f", "a\nb"} {
+		if _, err := l.Tag(task.ID, tag); !errors.Is(err, ErrInvalidTag) {
+			t.Errorf("%q: err %v, want ErrInvalidTag", tag, err)
+		}
+	}
+}

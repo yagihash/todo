@@ -267,6 +267,10 @@ is read as `\n`, and input that is not valid UTF-8 is an error.
   end. Blank lines are skipped. The note is not set. A text that itself starts
   with `x ` or `(A) `, or ends in a word like `+abc` (todotxt) or `#abc` (md),
   does not read back as it was: that part becomes the flag, priority or tag.
+  In `md` and `todotxt` a trailing word that looks like a tag or due marker but
+  is not valid (`#Bob`, `+Foo`, `due:xyz`, ` (due soon)`) stays in the text; the
+  due part may come before or after the tags. An empty `csv` input (no header)
+  is an error, as is an empty `json` input.
 
 In every format the text is trimmed and checked as `Add` does (not empty, at
 most 200 characters), tags as `Tag` does (at most 10), the priority as
