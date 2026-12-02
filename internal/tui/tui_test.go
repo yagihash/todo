@@ -1311,3 +1311,75 @@ func TestViewWindowTallerThanList(t *testing.T) {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 }
+
+func TestApply(t *testing.T) {
+	boom := errors.New("boom")
+	add := func(l *todo.List) error { _, err := l.Add("c"); return err }
+
+	t.Run("success", func(t *testing.T) {
+		m, path := newModel(t, "a", "b")
+		m.cursor = 1
+		if err := m.apply(2, 0, add); err != nil {
+			t.Fatal(err)
+		}
+		if m.message != "" || m.cursor != 1 || !slices.Equal(texts(m), []string{"a", "b", "c"}) {
+			t.Fatalf("message = %q, cursor = %d, tasks = %q", m.message, m.cursor, texts(m))
+		}
+		if l, err := todo.Load(path); err != nil || len(l.Tasks()) != 3 {
+			t.Fatalf("file: %v, %v", l, err)
+		}
+	})
+
+	t.Run("failure, file loads", func(t *testing.T) {
+		m, path := newModel(t, "a", "b")
+		elsewhere, err := todo.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := elsewhere.Add("x"); err != nil {
+			t.Fatal(err)
+		}
+		if err := elsewhere.Save(path); err != nil {
+			t.Fatal(err)
+		}
+		m.cursor = 1
+		err = m.apply(2, 0, func(*todo.List) error { return boom })
+		if !errors.Is(err, boom) {
+			t.Fatalf("err = %v", err)
+		}
+		if want := saveFailedMessage(boom, nil); m.message != want {
+			t.Fatalf("message = %q, want %q", m.message, want)
+		}
+		if m.cursor != 1 || !slices.Equal(texts(m), []string{"a", "b", "x"}) {
+			t.Fatalf("cursor = %d, tasks = %q", m.cursor, texts(m))
+		}
+	})
+
+	t.Run("failure, file does not load", func(t *testing.T) {
+		m, path := newModel(t, "a", "b")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		m.cursor = 1
+		err := m.apply(2, 0, func(*todo.List) error { return boom })
+		if err == nil || !strings.Contains(m.message, "could not reload the file either") {
+			t.Fatalf("err = %v, message = %q", err, m.message)
+		}
+		if m.cursor != 1 || !slices.Equal(texts(m), []string{"a", "b"}) {
+			t.Fatalf("cursor = %d, tasks = %q", m.cursor, texts(m))
+		}
+	})
+}
+
+func TestIndexOf(t *testing.T) {
+	m, _ := newModel(t, "a", "b")
+	if got := m.indexOf(1); got != 0 {
+		t.Fatalf("indexOf(1) = %d", got)
+	}
+	if got := m.indexOf(99); got != 1 {
+		t.Fatalf("indexOf(99) = %d, want the last index", got)
+	}
+}
