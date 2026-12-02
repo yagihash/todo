@@ -38,8 +38,9 @@ var ErrInvalidFile = errors.New("invalid todo file")
 
 // fileData is the file format: the counter and the tasks.
 type fileData struct {
-	NextID int    `json:"next_id"`
-	Tasks  []Task `json:"tasks"`
+	NextID   int    `json:"next_id"`
+	Tasks    []Task `json:"tasks"`
+	Archived []Task `json:"archived,omitempty"`
 }
 
 // Load reads the list from the JSON file at path. A missing file is an empty
@@ -82,24 +83,58 @@ func load(path, target string) (*List, error) {
 	if err != nil {
 		return nil, err
 	}
+	maxArchived, err := checkTasks(path, fd.Archived)
+	if err != nil {
+		return nil, fmt.Errorf("archived: %w", err)
+	}
+	if err := checkAcrossArchive(path, fd.Tasks, fd.Archived); err != nil {
+		return nil, err
+	}
+	maxID = max(maxID, maxArchived)
 	counter := maxID
 	if current {
 		if counter, err = counterFor(path, fd.NextID, maxID); err != nil {
 			return nil, err
 		}
 	}
-	for i := range fd.Tasks {
-		if fd.Tasks[i].Priority == PriorityNormal {
-			fd.Tasks[i].Priority = "" // normal is kept as none
+	normalizeTasks(fd.Tasks)
+	normalizeTasks(fd.Archived)
+	if len(fd.Archived) == 0 {
+		fd.Archived = nil
+	}
+	return &List{tasks: fd.Tasks, archived: fd.Archived, nextID: counter}, nil
+}
+
+// normalizeTasks applies the loading rules that are not errors: normal
+// priority is kept as none, tags are sorted and an empty list is none.
+func normalizeTasks(tasks []Task) {
+	for i := range tasks {
+		if tasks[i].Priority == PriorityNormal {
+			tasks[i].Priority = ""
 		}
-		// Keep the tags sorted, as Tag does, and an empty list as none.
-		if len(fd.Tasks[i].Tags) == 0 {
-			fd.Tasks[i].Tags = nil
+		if len(tasks[i].Tags) == 0 {
+			tasks[i].Tags = nil
 		} else {
-			sort.Strings(fd.Tasks[i].Tags)
+			sort.Strings(tasks[i].Tags)
 		}
 	}
-	return &List{tasks: fd.Tasks, nextID: counter}, nil
+}
+
+// checkAcrossArchive checks that no ID is in both the tasks and the archive.
+func checkAcrossArchive(path string, tasks, archived []Task) error {
+	if len(archived) == 0 {
+		return nil
+	}
+	ids := make(map[int]bool, len(tasks))
+	for _, t := range tasks {
+		ids[t.ID] = true
+	}
+	for i, t := range archived {
+		if ids[t.ID] {
+			return fmt.Errorf("%s: archived task %d: duplicate ID %d (also in tasks): %w", path, i+1, t.ID, ErrInvalidFile)
+		}
+	}
+	return nil
 }
 
 // parseFile reads the bytes of a file into its data. current tells that the
@@ -224,7 +259,8 @@ func resolveLink(path string) (string, error) {
 }
 
 // Save writes the list to path as JSON in the current format, an object with
-// next_id and tasks (the tasks in the order of the list), so the first save of
+// next_id and tasks (the tasks in the order of the list) and, when the
+// archive is not empty, archived, so the first save of
 // an old file upgrades it. It creates the directory (mode 0700) when it is
 // missing, and replaces the file (mode 0600) atomically: it writes a temporary
 // file in the same directory, renames it and syncs the directory (not on
@@ -260,7 +296,7 @@ func (l *List) save(path, target string) error {
 	if tasks == nil {
 		tasks = []Task{}
 	}
-	data, err := json.MarshalIndent(fileData{NextID: l.nextID + 1, Tasks: tasks}, "", "  ")
+	data, err := json.MarshalIndent(fileData{NextID: l.nextID + 1, Tasks: tasks, Archived: l.archived}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode for %s: %w", name, err)
 	}
