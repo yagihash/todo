@@ -52,50 +52,56 @@ func benchList(b *testing.B, n int) *List {
 	return l
 }
 
-func BenchmarkLoad(b *testing.B) {
-	for _, n := range benchSizes {
-		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
-			path := benchFile(b, n)
-			b.ReportAllocs()
-			b.ResetTimer()
-			for b.Loop() {
-				if _, err := Load(path); err != nil {
-					b.Fatal(err)
-				}
+func loadBench(n int) func(*testing.B) {
+	return func(b *testing.B) {
+		path := benchFile(b, n)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if _, err := Load(path); err != nil {
+				b.Fatal(err)
 			}
-		})
+		}
 	}
 }
 
-func BenchmarkSave(b *testing.B) {
-	for _, n := range benchSizes {
-		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
-			l := benchList(b, n)
-			path := filepath.Join(b.TempDir(), "todo.json")
-			b.ReportAllocs()
-			b.ResetTimer()
-			for b.Loop() {
-				if err := l.Save(path); err != nil {
-					b.Fatal(err)
-				}
+func saveBench(n int) func(*testing.B) {
+	return func(b *testing.B) {
+		l := benchList(b, n)
+		path := filepath.Join(b.TempDir(), "todo.json")
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if err := l.Save(path); err != nil {
+				b.Fatal(err)
 			}
-		})
+		}
 	}
 }
 
-// BenchmarkAdd measures Add on a list that already has n tasks. The list
-// grows by one task per iteration.
-func BenchmarkAdd(b *testing.B) {
-	for _, n := range benchSizes {
-		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
-			l := benchList(b, n)
-			b.ReportAllocs()
-			b.ResetTimer()
-			for b.Loop() {
-				if _, err := l.Add("新しいタスク: call the bank"); err != nil {
-					b.Fatal(err)
-				}
+// addBench measures Add on a list that already has n tasks. The list grows by
+// one task per iteration.
+func addBench(n int) func(*testing.B) {
+	return func(b *testing.B) {
+		l := benchList(b, n)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if _, err := l.Add("新しいタスク: call the bank"); err != nil {
+				b.Fatal(err)
 			}
-		})
+		}
 	}
 }
+
+func runSizes(b *testing.B, mk func(n int) func(*testing.B)) {
+	for _, n := range benchSizes {
+		b.Run(fmt.Sprintf("n=%d", n), mk(n))
+	}
+}
+
+func BenchmarkLoad(b *testing.B) { runSizes(b, loadBench) }
+
+func BenchmarkSave(b *testing.B) { runSizes(b, saveBench) }
+
+func BenchmarkAdd(b *testing.B) { runSizes(b, addBench) }
