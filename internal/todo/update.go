@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -115,6 +116,51 @@ func warnHistory(err error) {
 	}
 }
 
+// queues holds, for each lock file in use by this process, a one-slot channel
+// that goroutines take before they poll the file lock. Go wakes the waiters of
+// a channel in order, so goroutines of this process get the lock first come,
+// first served. Without it, a goroutine that updates in a tight loop takes the
+// lock again right after it released it, and the others, which only look every
+// lockPoll, can starve until LockTimeout.
+var queues = struct {
+	sync.Mutex
+	m map[string]*queue
+}{m: map[string]*queue{}}
+
+type queue struct {
+	slot chan struct{}
+	refs int
+}
+
+// enter waits for its turn in the queue of name, until deadline. It returns
+// the function that gives the turn up, or false on timeout.
+func enter(name string, deadline time.Time) (func(), bool) {
+	queues.Lock()
+	q := queues.m[name]
+	if q == nil {
+		q = &queue{slot: make(chan struct{}, 1)}
+		queues.m[name] = q
+	}
+	q.refs++
+	queues.Unlock()
+	leave := func() {
+		queues.Lock()
+		if q.refs--; q.refs == 0 {
+			delete(queues.m, name)
+		}
+		queues.Unlock()
+	}
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case q.slot <- struct{}{}:
+		return func() { <-q.slot; leave() }, true
+	case <-timer.C:
+		leave()
+		return nil, false
+	}
+}
+
 // lockFile creates the directory of target and takes the exclusive lock on
 // <target>.lock, waiting up to LockTimeout. It returns the function that
 // releases the lock. path is the name the errors use.
@@ -123,22 +169,29 @@ func lockFile(path, target string) (func(), error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create %s for %s: %w", dir, path, err)
 	}
+	deadline := time.Now().Add(LockTimeout)
+	done, ok := enter(target+".lock", deadline)
+	if !ok {
+		return nil, fmt.Errorf("%s: %w (waited %s)", path, ErrLocked, LockTimeout)
+	}
 	f, err := os.OpenFile(target+".lock", os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
+		done()
 		return nil, fmt.Errorf("lock %s: %w", path, err)
 	}
-	deadline := time.Now().Add(LockTimeout)
 	for {
 		ok, err := tryLock(f)
 		if err != nil {
 			f.Close()
+			done()
 			return nil, fmt.Errorf("lock %s: %w", path, err)
 		}
 		if ok {
-			return func() { f.Close() }, nil
+			return func() { f.Close(); done() }, nil
 		}
 		if !time.Now().Before(deadline) {
 			f.Close()
+			done()
 			return nil, fmt.Errorf("%s: %w (waited %s)", path, ErrLocked, LockTimeout)
 		}
 		time.Sleep(lockPoll)

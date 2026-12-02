@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestCheckListName(t *testing.T) {
@@ -342,4 +343,33 @@ func TestListSymlinkLock(t *testing.T) {
 	if !errors.Is(err1, ErrLocked) || !errors.Is(err2, ErrLocked) {
 		t.Errorf("errors: %v, %v", err1, err2)
 	}
+}
+
+// TestUpdateFairness checks that goroutines which update in a tight loop all
+// get the lock within a short LockTimeout: none is starved by the others.
+func TestUpdateFairness(t *testing.T) {
+	old := LockTimeout
+	LockTimeout = 2e9
+	defer func() { LockTimeout = old }()
+	p := filepath.Join(t.TempDir(), "todos.json")
+	var wg sync.WaitGroup
+	var failed atomic.Int64
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 40 {
+				err := Update(p, func(l *List) error {
+					time.Sleep(2e6)
+					return nil
+				})
+				if err != nil {
+					failed.Add(1)
+					t.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }
