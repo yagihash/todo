@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -89,6 +90,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return due(args[1:], stdout, stderr, path)
 	case "stats":
 		return stats(args[1:], stdout, stderr, path)
+	case "export":
+		return exportCmd(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
@@ -1068,4 +1071,47 @@ func statsDefaultWidth() int {
 		return n
 	}
 	return 80
+}
+
+// exportCmd writes the list to stdout in the format given by --format (json by
+// default). Like list, it only reads the file.
+func exportCmd(args []string, stdout, stderr io.Writer, path string) int {
+	usageErr := func(msg string) int {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(msg))
+		return 2
+	}
+	format := "json"
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		v, ok := strings.CutPrefix(a, "--format=")
+		switch {
+		case ok:
+		case a == "--format":
+			if i+1 >= len(args) {
+				return usageErr("export: --format needs a value (" + strings.Join(todo.ExportFormats, ", ") + ")")
+			}
+			i++
+			v = args[i]
+		case len(a) > 1 && strings.HasPrefix(a, "-"):
+			return usageErr(fmt.Sprintf("export: unknown flag %q", a))
+		default:
+			return usageErr(fmt.Sprintf("export: unexpected argument %q", a))
+		}
+		format = v
+	}
+	if !slices.Contains(todo.ExportFormats, format) {
+		return usageErr(fmt.Sprintf("export: unknown format %q (valid: %s)", format, strings.Join(todo.ExportFormats, ", ")))
+	}
+	l, err := todo.Load(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	var buf bytes.Buffer
+	if err := todo.Export(&buf, l, format); err != nil {
+		return fail(stderr, err)
+	}
+	if _, err := stdout.Write(buf.Bytes()); err != nil {
+		return fail(stderr, err)
+	}
+	return 0
 }

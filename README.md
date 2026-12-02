@@ -42,6 +42,27 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
 - `todo show ID` prints a task like `todo list` does (ID, done mark, text, tags), followed by its note, each line indented by 4 spaces. `todo list` does not print notes.
 - `todo find WORD...` prints the tasks whose text contains every WORD, in the order of the list and in the same format as `todo list` (without the summary line). Only the text is searched, not notes or tags. The rules are: case is ignored (also for non-ASCII letters); each word is matched as a plain substring, with no wildcards or regular expressions, and the order of the words does not matter; full-width and half-width letters are not the same (`ＡＢＣ` does not match `abc`), and neither are hiragana and katakana. It exits with 0 when at least one task matches. When no task matches it prints nothing and exits with 1, so a script can test for a match with `if todo find milk >/dev/null`. No word, or an unknown flag, prints the usage and exits with 2; use `--` before a word that starts with `-`. A read error prints one line on standard error and exits with 1.
 - `todo stats` prints a table of counts: one row each for `total`, `done`, `open` and `overdue` (open tasks due before today, by the same clock as `todo list`), then one row per tag as `#tag`, sorted by tag; a task with several tags counts for each. Labels are left-aligned and counts right-aligned, and every row except `total` is followed by a bar of `█`: its length is count/total of the longest bar, rounded down, at least one `█` for a count above 0 and none for 0. The longest bar fills the width left after the label, the count and one space, so no line is longer than the width. The width is `--width N` (or `--width=N`, N an integer from 20 to 1000), else the `COLUMNS` environment variable when it is a valid integer from 20 to 1000, else 80; `--json` ignores it. With no tasks it prints the four rows with 0. `todo stats --json` prints one JSON object and a newline instead: `{"total":3,"done":1,"open":2,"overdue":1,"tags":[{"tag":"home","count":2}]}`; `tags` is `[]` when no task has a tag. Any other argument prints the usage and exits with 2; a read error prints one line on standard error and exits with 1.
+- `todo export` writes the list (not the archive or the trash) to standard output; `--format F` (or `--format=F`) picks `json` (the default), `csv`, `md` or `todotxt`. It only reads the file; a missing file is an empty list and a broken one exits with 1. An unknown format or an extra argument prints one line on standard error and exits with 2, with nothing on standard output. Redirect it (`todo export > todos.json`) to keep it; the formats are described in [docs/file-format.md](docs/file-format.md). Examples:
+
+  ```console
+  $ todo export --format md
+  - [x] buy milk
+  - [ ] call "Bob", now #home
+  $ todo export --format todotxt
+  x buy milk
+  call "Bob", now +home
+  $ todo export --format csv
+  id,text,done,tags,priority,due,note
+  1,buy milk,true,,normal,,
+  2,"call ""Bob"", now",false,home,normal,,
+  $ todo export        # json, same as --format json
+  [
+    {
+      "id": 1,
+      "text": "buy milk",
+      "done": true,
+      ...
+  ```
 - `todo tui` opens a terminal UI to browse, add, edit and remove tasks.
 - `todo help` prints the usage on standard output and exits with 0; `todo help COMMAND` prints the synopsis, the description and the flags of one command. An unknown command or more than one argument prints one line on standard error and exits with 2.
 - `todo version` prints `todo VERSION` on one line and exits with 0; any argument prints one line on standard error and exits with 2. The version is, in this order: the value set at build time, the module version when installed with `go install github.com/yagihash/todo/cmd/todo@vX`, or `dev`. Packagers set it with `go build -ldflags "-X main.version=v1.2.3" -o todo ./cmd/todo`.
@@ -123,7 +144,7 @@ Errors go to standard error with exit code 1. `todo` with no arguments prints th
 ## Completion
 
 `todo completion SHELL` prints a completion script. It completes the commands,
-the flags of `list`, the shells of `completion`, and the IDs of `done`,
+the flags of `list`, the formats of `export --format`, the shells of `completion`, and the IDs of `done`,
 `remove`, `restore` (from the trash), `edit`, `move`, `tag` and `untag` (with the text of each task as the hint, where the
 shell shows one). Load it in the shell you use:
 

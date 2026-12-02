@@ -177,8 +177,8 @@ error.
 ## Export formats
 
 `todo.Export` writes the open list (`tasks`; not the archive or the trash) in
-one of four formats. These are for other tools; they are not the save file and
-cannot be read back. Every format keeps the order of the list and ends each
+one of four formats. These are for other tools; they are not the save file.
+`todo.Import` reads them back (see below). Every format keeps the order of the list and ends each
 line with `\n`.
 
 - `json`: an array of objects with `id`, `text`, `done`, `tags` (an array,
@@ -210,3 +210,40 @@ number of open tasks of each; files in `lists/` that are not `*.json` or whose
 name is not valid are ignored. `todo.RenameList` and `todo.DeleteList` take the
 lock of the list (as `Update` does) and remove its `.lock` file; renaming to a
 name in use is an error and changes nothing.
+
+## Import formats
+
+`todo.Import` reads one of the four export formats from a reader and adds the
+tasks to the end of the open list. It is all or nothing: on any error the list
+is unchanged, and the error names the 1-based line (`line 3: ...`). At most
+10 MiB is read; more is an error. A UTF-8 BOM at the start is skipped, `\r\n`
+is read as `\n`, and input that is not valid UTF-8 is an error.
+
+- `json`: an array of objects as written by `json`. `text` is needed; `done`,
+  `tags`, `priority`, `note` and `due` may be missing. The line of an error is
+  the line where the task starts. Unknown keys are ignored.
+- `csv`: a header row, then one row per task. Columns are found by name, in any
+  order; `text` is needed, and `done` (`true` or `false`), `tags` (separated by
+  spaces), `priority`, `due` and `note` may be missing. Quoted fields may hold
+  commas, newlines and `""`. Broken quoting is an error. Blank lines are
+  skipped.
+- `md`: lines `- [ ] text` or `- [x] text`, then optional ` #tag` words and an
+  optional ` (due YYYY-MM-DD)` at the end, as `md` writes them. Blank lines are
+  skipped; any other line is an error. Priority and note are not in this format
+  and are not set.
+- `todotxt`: `x ` for done, `(A)` for high priority and `(C)` for low (any other
+  letter is normal), the text, then ` +tag` words and ` due:YYYY-MM-DD` at the
+  end. Blank lines are skipped. The note is not set. A text that itself starts
+  with `x ` or `(A) `, or ends in a word like `+abc` (todotxt) or `#abc` (md),
+  does not read back as it was: that part becomes the flag, priority or tag.
+
+In every format the text is trimmed and checked as `Add` does (not empty, at
+most 200 characters), tags as `Tag` does (at most 10), the priority as
+`SetPriority` does, the note as `SetNote` does and the due date must be
+`YYYY-MM-DD`. A value that fails is an error.
+
+Tasks get new IDs from the list's counter (`next_id` only grows); IDs in the
+input are ignored. **Duplicates:** a task whose text is exactly equal to the
+text of a task already in the open list (done or not; not the archive or the
+trash), or of an earlier task in the same input, is skipped, and counted as
+skipped. `Import` returns the number added and the number skipped.
