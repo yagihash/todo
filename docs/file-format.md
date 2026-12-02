@@ -198,3 +198,15 @@ line with `\n`.
   when set. Text is passed through `Safe`, so a newline inside it cannot start
   a second line. Notes are not written. Dates of creation and completion are not
   written, as they are not kept.
+
+## Named lists
+
+Next to the default save file there can be named lists, one file each, in the
+same format: `lists/NAME.json` in the directory of the default file. A name is
+1 to 32 characters out of lowercase ASCII letters (`a-z`), digits and hyphens,
+and does not start with a hyphen. `default` is reserved for the default file.
+`todo.Lists` gives `default` first, then the others sorted by name, with the
+number of open tasks of each; files in `lists/` that are not `*.json` or whose
+name is not valid are ignored. `todo.RenameList` and `todo.DeleteList` take the
+lock of the list (as `Update` does) and remove its `.lock` file; renaming to a
+name in use is an error and changes nothing.
