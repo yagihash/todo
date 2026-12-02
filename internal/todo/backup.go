@@ -61,7 +61,11 @@ func Backup(path string, now time.Time) (string, error) {
 		return "", err
 	}
 	defer unlock()
+	return backupLocked(path, target, now)
+}
 
+// backupLocked is Backup for a caller that already holds the lock on target.
+func backupLocked(path, target string, now time.Time) (string, error) {
 	data, err := os.ReadFile(target)
 	if err != nil {
 		return "", fmt.Errorf("back up %s: %w", path, err)

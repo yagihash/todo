@@ -105,6 +105,7 @@ Each element of `tasks` and `archived` is an object:
 | `priority` | string | the priority is normal | `"high"` or `"low"`. `"normal"` is also accepted on read and kept as no priority. Any other value is an error. |
 | `note` | string | there is no note | Valid UTF-8, at most 4096 bytes; lines are separated by `\n`. |
 | `due` | string | there is no due date | A date as `YYYY-MM-DD`. |
+| `repeat` | string | the task does not repeat | `"daily"`, `"weekly"`, `"monthly"` or `"every Nd"` with N from 1 to 365 (see [Repeating tasks](#repeating-tasks)). Any other value is an error. |
 
 Tags that are in the wrong order are sorted on load, and an empty `tags` array
 is read as no tags.
@@ -123,13 +124,43 @@ does not exist (`2026-02-30`) or any other form is an error that names the
 task; `null` is read as no due date. `removed_at` is the only time of day in
 the file.
 
+## Repeating tasks
+
+A task with a `repeat` rule adds its next task when it becomes done: a task that
+was not done is set to done. The new task goes right after it in the list and
+has a new ID, the same text, tags, priority, note and `repeat`, is not done, and
+has the next due date. Marking the task not done and then done again adds
+another task; marking a done task done again adds none. The library does this
+in `SetDone`; the file only keeps the rule. If no ID is left, or the next date
+would be after the year 9999, the task is not marked done and nothing changes.
+
+The next due date is one step after the task's due date, or one step after
+today (in the local time zone) when the task has no due date.
+
+| Rule | Step |
+| --- | --- |
+| `daily` | 1 day |
+| `weekly` | 7 days |
+| `every Nd` | N days; N is 1 to 365, written without a leading zero |
+| `monthly` | the same day of the next month |
+
+Days are counted on the calendar, so a daylight saving change does not shift
+them. For `monthly`, a month that is shorter than the day takes its last day:
+January 31 gives February 28 (February 29 in a leap year), and December 31
+gives January 31. The clamped day is not remembered, because the step starts
+from the due date of the task being done: January 31 gives February 28, and
+that task gives March 28, not March 31.
+
+Rules are lowercase with single spaces. A file with another rule is an error
+that names the task.
+
 ## Older formats
 
 - A file that is a plain JSON array of tasks (the first format) is still read.
   It has no `next_id`: new tasks get IDs after the largest one in the file. The
   first save writes the object format.
 - An object without `archived` or `trash` has an empty archive and trash.
-- Tasks without `tags`, `priority`, `note` or `due` have none of them.
+- Tasks without `tags`, `priority`, `note`, `due` or `repeat` have none of them.
 
 A file that is valid JSON but neither an array nor an object, or that breaks a
 rule above, is an error naming the file. A missing file is an empty list.
