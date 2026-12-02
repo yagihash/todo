@@ -54,6 +54,14 @@ var commands = []command{
 	},
 	{name: "show", ids: true, synopsis: "show ID", desc: []string{"show a task with its note"}},
 	{name: "prio", ids: true, synopsis: "prio ID P", desc: []string{"set the priority of a task to high, normal or low"}},
+	{
+		name:     "find",
+		synopsis: "find WORD...",
+		desc: []string{
+			"show the tasks whose text contains every WORD, ignoring case;",
+			"exits with 1 and prints nothing when no task matches",
+		},
+	},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "completion", synopsis: "completion SHELL", desc: []string{"print the completion script of bash, zsh or fish"}, args: shells},
 	{
