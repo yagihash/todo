@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -1880,4 +1881,114 @@ func TestKeysOverlayNarrow(t *testing.T) {
 			}
 		}
 	}
+}
+
+func pagingModel(t *testing.T, n int) Model {
+	t.Helper()
+	texts := make([]string, n)
+	for i := range texts {
+		texts[i] = fmt.Sprintf("task%02d", i+1)
+	}
+	m, _ := newModel(t, texts...)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 40, Height: 10})
+	return next.(Model)
+}
+
+var (
+	ctrlD   = tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}
+	ctrlU   = tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}
+	keyG    = tea.KeyPressMsg{Code: 'g', Text: "g"}
+	keyBigG = tea.KeyPressMsg{Code: 'G', Text: "G"}
+)
+
+func TestPaging(t *testing.T) {
+	m := pagingModel(t, 50)
+	half := m.half() // 10 lines - 2 fixed = 8 rows
+	if half != 4 {
+		t.Fatalf("half = %d, want 4", half)
+	}
+	check := func(want int) {
+		t.Helper()
+		if m.cursor != want {
+			t.Fatalf("cursor = %d, want %d", m.cursor, want)
+		}
+		if v := m.View().Content; !strings.Contains(v, fmt.Sprintf("> %d ", want+1)) {
+			t.Fatalf("cursor line missing from view:\n%s", v)
+		}
+	}
+	m, _ = press(t, m, ctrlD)
+	check(4)
+	m, _ = press(t, m, ctrlD, ctrlD)
+	check(12)
+	m, _ = press(t, m, ctrlU)
+	check(8)
+	m, _ = press(t, m, ctrlU, ctrlU, ctrlU)
+	check(0)
+	m, _ = press(t, m, keyBigG)
+	check(49)
+	m, _ = press(t, m, ctrlD)
+	check(49)
+	m, _ = press(t, m, ctrlU)
+	check(45)
+	m, _ = press(t, m, keyG)
+	check(0)
+}
+
+func TestPagingFilterAndInput(t *testing.T) {
+	m := pagingModel(t, 50)
+	m, _ = press(t, m, ch('/'), ch('1'), enter) // task01 task10-19 ... matches "1"
+	n := len(m.tasks())
+	m, _ = press(t, m, keyBigG)
+	if m.cursor != n-1 {
+		t.Fatalf("G in filter: cursor %d, want %d", m.cursor, n-1)
+	}
+	m, _ = press(t, m, keyG, ctrlD)
+	if m.cursor != 3 { // the filter line takes a row: 7 rows, half 3
+		t.Fatalf("ctrl+d in filter: cursor %d", m.cursor)
+	}
+	for _, k := range []tea.KeyPressMsg{ch('a'), ch('/')} {
+		mm, _ := press(t, m, k)
+		before := mm.cursor
+		mm, _ = press(t, mm, ctrlD, ctrlU, keyG, keyBigG)
+		if mm.cursor != before {
+			t.Fatalf("cursor moved in input mode")
+		}
+	}
+	mm, _ := press(t, m, ch('a'), keyG, keyBigG)
+	if string(mm.mode.input) != "gG" {
+		t.Fatalf("input = %q", string(mm.mode.input))
+	}
+}
+
+func TestPagingEmpty(t *testing.T) {
+	m := pagingModel(t, 0)
+	m, _ = press(t, m, ctrlD, ctrlU, keyG, keyBigG)
+	if m.cursor != 0 {
+		t.Fatalf("cursor = %d", m.cursor)
+	}
+	_ = m.View()
+}
+
+func TestNoColourSequences(t *testing.T) {
+	re := regexp.MustCompile(`\x1b\[(3|9|4)\d*m`)
+	for _, env := range []string{"", "1"} {
+		t.Run("NO_COLOR="+env, func(t *testing.T) {
+			if env != "" {
+				t.Setenv("NO_COLOR", env)
+			}
+			m := pagingModel(t, 20)
+			m, _ = press(t, m, ctrlD, ch('?'))
+			for _, v := range []string{m.View().Content, pagingView(t, m)} {
+				if re.MatchString(v) {
+					t.Fatalf("colour sequence in view:\n%q", v)
+				}
+			}
+		})
+	}
+}
+
+func pagingView(t *testing.T, m Model) string {
+	t.Helper()
+	m, _ = press(t, m, ch('?'))
+	return m.View().Content
 }

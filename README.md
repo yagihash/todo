@@ -148,6 +148,7 @@ The IDs are read by running `todo` itself, so `todo` must be found in `PATH`.
 `todo tui` shows the list and lets you move through it. Keys:
 
 - `j` or down, `k` or up: move the cursor.
+- ctrl+d, ctrl+u: move the cursor down or up by half the height of the list (at least one task); `g`: go to the first task, `G`: to the last. They stop at the ends, work on the shown tasks while a filter is on, and are typed as text in the input lines. The selected row is marked with `>`; the screen uses no colour.
 - `K`, `J`: move the task under the cursor one place up or down and save; the cursor goes with it. Nothing happens at the first or last place.
 - space: toggle the done state of the task under the cursor.
 - enter: show or hide the note of the task under the cursor, indented below its row. One note is open at a time; a task without a note says so on the message line. Notes are edited on the command line, not here.
