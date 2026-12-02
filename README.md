@@ -71,6 +71,21 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
   imported 0, skipped 3
   ```
 - `todo backup` copies the save file to `<file>.YYYYMMDD-HHMMSS.bak` (UTC) in the same directory, prints the path on one line and exits with 0. At most 10 backups are kept: the oldest are removed. A missing save file, or a second backup in the same second, prints one line on standard error and exits with 1. `todo backup --list` prints the backups, newest first, one per line with the date and the path (nothing when there are none).
+- `todo doctor [--fix]` lists the problems of the save file, one per line as `CODE: MESSAGE`, followed by ` (fixable)` when `--fix` can repair it. The lines hold only fixed words and numbers, never text from the file. A healthy or missing file prints `no problems` and exits with 0; when any problem is found it exits with 1. `--fix` repairs the fixable problems, prints `fixed CODE: MESSAGE` for each, then the problems that are left; it exits with 0 when none is left and with 1 otherwise. An error (such as a loop of links) prints one line starting with `todo: ` and exits with 1; an extra argument or an unknown flag exits with 2. The codes:
+
+  | Code | Meaning | Fixable |
+  | --- | --- | --- |
+  | `not-json` | the file does not parse as JSON | no |
+  | `invalid-format` | valid JSON, but not a list of tasks or a todo object | no |
+  | `unreadable` | the file cannot be read | no |
+  | `bad-id` | a task ID is not positive or is above the limit | no |
+  | `duplicate-id` | an ID is used twice (tasks, archive and trash together) | no |
+  | `invalid-task` | a task breaks a rule (tags, priority, note) | no |
+  | `next-id` | `next_id` is not greater than the largest ID | yes |
+  | `next-id-range` | `next_id` is above the limit | no |
+  | `mode` | the file is accessible by others (mode wider than 0600) | yes |
+  | `lock-file` | the lock file is not a regular file | no |
+  | `stale-backups` | more than 10 backups | yes |
 - `todo restore-backup FILE` replaces the save file with the backup FILE and exits with 0. A missing or invalid FILE prints one line on standard error and exits with 1 (the save file is not changed); a missing or an extra argument exits with 2. Example:
 
   ```console
