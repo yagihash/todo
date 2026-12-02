@@ -131,6 +131,16 @@ var commands = []command{
 		flags: []string{"--list"},
 	},
 	{name: "restore-backup", synopsis: "restore-backup FILE", desc: []string{"replace the save file with a backup"}},
+	{
+		name:     "doctor",
+		synopsis: "doctor [--fix]",
+		desc: []string{
+			"list the problems of the save file, one per line as CODE: MESSAGE (fixable);",
+			"prints no problems and exits with 0 when there are none, exits with 1 otherwise;",
+			"--fix repairs the fixable ones (next_id, file mode, extra backups) and prints fixed CODE: MESSAGE",
+		},
+		flags: []string{"--fix"},
+	},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "help", synopsis: "help [COMMAND]", desc: []string{"show the usage, or the help of one command"}, cmdArg: true},
 	{name: "version", synopsis: "version", desc: []string{"print the version of todo"}},
