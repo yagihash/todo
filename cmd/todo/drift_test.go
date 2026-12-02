@@ -42,11 +42,19 @@ func programSurface(t *testing.T) (cmds, flags []string) {
 			if !ok {
 				return true
 			}
-			if idx, ok := sw.Tag.(*ast.IndexExpr); !ok || idx.X.(*ast.Ident).Name != "args" {
+			idx, ok := sw.Tag.(*ast.IndexExpr)
+			if !ok {
+				return true
+			}
+			if x, ok := idx.X.(*ast.Ident); !ok || x.Name != "args" {
 				return true
 			}
 			for _, s := range sw.Body.List {
-				for _, e := range s.(*ast.CaseClause).List {
+				cc, ok := s.(*ast.CaseClause)
+				if !ok {
+					continue
+				}
+				for _, e := range cc.List {
 					if lit, ok := e.(*ast.BasicLit); ok {
 						cmds = append(cmds, mustUnquote(t, lit.Value))
 					}

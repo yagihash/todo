@@ -56,6 +56,11 @@ type fileData struct {
 // plain JSON array of tasks, for which new tasks get IDs after the largest one
 // in the file; Save upgrades it to the current format.
 //
+// The object may also hold an optional "archived" array of tasks (and a
+// "trash"). Archived task IDs follow the same rules as the others: positive,
+// unique across tasks, archived and trash, and below next_id. A file without
+// the array has an empty archive.
+//
 // The tasks are kept in the order of the file; the IDs need not increase. A
 // file that is neither of the two, whose task IDs are not positive and unique,
 // or whose next_id is not valid is an error (wrapping ErrInvalidFile) that
@@ -338,16 +343,17 @@ func (l *List) save(path, target string) error {
 	}
 	data = append(data, '\n')
 
-	return writeAtomic(name, target, data, 0o600)
+	return writeAtomic(name, target, data, 0o600, ".todos-*.tmp")
 }
 
 // writeAtomic replaces the file target with data: it writes a temporary file
 // in the same directory with mode perm, syncs it, renames it over target and
 // syncs the directory (not on Windows). The directory must exist. name is
-// what the errors call the file.
-func writeAtomic(name, target string, data []byte, perm fs.FileMode) error {
+// what the errors call the file; tmpPattern is the pattern of the temporary
+// file's name (see os.CreateTemp).
+func writeAtomic(name, target string, data []byte, perm fs.FileMode, tmpPattern string) error {
 	dir := filepath.Dir(target)
-	f, err := os.CreateTemp(dir, ".todos-*.tmp") // created with mode 0600
+	f, err := os.CreateTemp(dir, tmpPattern) // created with mode 0600
 	if err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}

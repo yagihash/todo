@@ -547,10 +547,17 @@ func TestMoveSaveLoad(t *testing.T) {
 func TestMoveRemoveKeepsNextID(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "todos.json")
 	l := &List{}
-	l.Add("a")
-	l.Add("b")
-	l.Move(2, 1)
-	l.Remove(2)
+	for _, text := range []string{"a", "b"} {
+		if _, err := l.Add(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := l.Move(2, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Remove(2); err != nil {
+		t.Fatal(err)
+	}
 	if err := l.Save(path); err != nil {
 		t.Fatal(err)
 	}
@@ -558,7 +565,11 @@ func TestMoveRemoveKeepsNextID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task, _ := got.Add("c"); task.ID != 3 {
+	task, err := got.Add("c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.ID != 3 {
 		t.Errorf("ID = %d, want 3", task.ID)
 	}
 }

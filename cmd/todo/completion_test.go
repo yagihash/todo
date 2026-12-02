@@ -167,13 +167,13 @@ func TestBashCompletion(t *testing.T) {
 		line string // the words; the last one is the one being completed
 		want string
 	}{
-		{"todo ", "add list archive done remove trash restore purge edit move tag untag note show prio find due stats export import backup restore-backup doctor tui help version man completion"},
+		{"todo ", "add list archive done remove trash restore purge edit move tag untag note show prio find due repeat stats export import backup restore-backup doctor tui help version man completion"},
 		{"todo l", "list"},
 		{"todo a", "add archive"},
 		{"todo list --", "--open --done --tag --prio --sort --overdue --due-before --archived --no-summary"},
 		{"todo list --n", "--no-summary"},
 		{"todo completion ", "bash zsh fish"},
-		{"todo help ", "add list archive done remove trash restore purge edit move tag untag note show prio find due stats export import backup restore-backup doctor tui help version man completion"},
+		{"todo help ", "add list archive done remove trash restore purge edit move tag untag note show prio find due repeat stats export import backup restore-backup doctor tui help version man completion"},
 		{"todo completion z", "zsh"},
 		{"todo completion bash ", ""},
 		{"todo export --", "--format"},
@@ -198,7 +198,16 @@ func TestBashCompletion(t *testing.T) {
 		{"todo tag 1 ", ""},
 		{"todo move ", "1 2 3"},
 		{"todo move 1 ", ""},
-		{"todo add ", ""},
+		{"todo repeat ", "1 2 3"},
+		{"todo repeat 1 ", "daily weekly monthly every"},
+		{"todo repeat 1 w", "weekly"},
+		{"todo due ", "1 2 3"},
+		// The flag is offered after the ID. At the first argument "todo due --"
+		// offers nothing: the IDs replace the flags there (see the pull request).
+		{"todo due 1 ", "--clear"},
+		{"todo due 1 --", "--clear"},
+		{"todo due 1 --c", "--clear"},
+		{"todo due 1 x", ""},
 	}
 	path := writeList(t, "one", "two: with colon", "three")
 	runCmd(t, path, "add", "four")

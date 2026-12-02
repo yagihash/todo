@@ -50,7 +50,9 @@ var ErrLocked = errors.New("the file is in use by another process")
 // alone.
 //
 // The link at path is resolved once: the lock, the load and the save all use
-// the same file, even if the link is changed while Update runs.
+// the same file, even if the link is changed while Update runs. The lock file
+// follows the resolved path: it is <resolved path>.lock, next to the target of
+// a link, not next to the link.
 //
 // Update creates the directory and the lock file (<path>.lock) even when it
 // then times out or fn fails, so the lock file stays next to the todo file.
