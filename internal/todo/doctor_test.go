@@ -108,6 +108,41 @@ func TestCheckMode(t *testing.T) {
 	wantCodes(t, p)
 }
 
+func TestCheckInvalidTask(t *testing.T) {
+	wantCodes(t, doctorFile(t, `{"next_id": 2, "tasks": [{"id": 1, "text": "a", "priority": "urgent"}]}`), ProblemInvalidTask)
+}
+
+func TestCheckNextIDRange(t *testing.T) {
+	wantCodes(t, doctorFile(t, `{"next_id": 4000000000, "tasks": [{"id": 1, "text": "a"}]}`), ProblemNextIDRange)
+}
+
+func TestCheckUnreadable(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("cannot make a file unreadable")
+	}
+	p := doctorFile(t, healthyDoc)
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	wantCodes(t, p, ProblemUnreadable)
+}
+
+func TestFixModeOnlyNarrows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes are not checked on Windows")
+	}
+	p := doctorFile(t, healthyDoc)
+	if err := os.Chmod(p, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Fix(p); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o400 {
+		t.Errorf("mode = %v, want 0400", fi.Mode().Perm())
+	}
+}
+
 func TestCheckLockFile(t *testing.T) {
 	p := doctorFile(t, healthyDoc)
 	if err := os.Mkdir(p+".lock", 0o700); err != nil {
