@@ -50,31 +50,11 @@ func Update(path string, fn func(*List) error) error {
 	if err != nil {
 		return fmt.Errorf("lock %s: %w", path, err)
 	}
-	dir := filepath.Dir(target)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create %s for %s: %w", dir, path, err)
-	}
-	lockPath := target + ".lock"
-	f, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o600)
+	unlock, err := lockFile(path, target)
 	if err != nil {
-		return fmt.Errorf("lock %s: %w", path, err)
+		return err
 	}
-	defer f.Close()
-
-	deadline := time.Now().Add(LockTimeout)
-	for {
-		ok, err := tryLock(f)
-		if err != nil {
-			return fmt.Errorf("lock %s: %w", path, err)
-		}
-		if ok {
-			break
-		}
-		if !time.Now().Before(deadline) {
-			return fmt.Errorf("%s: %w (waited %s)", path, ErrLocked, LockTimeout)
-		}
-		time.Sleep(lockPoll)
-	}
+	defer unlock()
 	if afterLock != nil {
 		afterLock()
 	}
@@ -87,4 +67,34 @@ func Update(path string, fn func(*List) error) error {
 		return err
 	}
 	return l.save(path, target)
+}
+
+// lockFile creates the directory of target and takes the exclusive lock on
+// <target>.lock, waiting up to LockTimeout. It returns the function that
+// releases the lock. path is the name the errors use.
+func lockFile(path, target string) (func(), error) {
+	dir := filepath.Dir(target)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("create %s for %s: %w", dir, path, err)
+	}
+	f, err := os.OpenFile(target+".lock", os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("lock %s: %w", path, err)
+	}
+	deadline := time.Now().Add(LockTimeout)
+	for {
+		ok, err := tryLock(f)
+		if err != nil {
+			f.Close()
+			return nil, fmt.Errorf("lock %s: %w", path, err)
+		}
+		if ok {
+			return func() { f.Close() }, nil
+		}
+		if !time.Now().Before(deadline) {
+			f.Close()
+			return nil, fmt.Errorf("%s: %w (waited %s)", path, ErrLocked, LockTimeout)
+		}
+		time.Sleep(lockPoll)
+	}
 }
