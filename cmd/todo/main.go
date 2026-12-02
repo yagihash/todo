@@ -39,6 +39,7 @@ func main() {
 // start finds the path of the list with defaultPath and runs the command
 // against it. An error of defaultPath is printed like any other error.
 func start(args []string, stdout, stderr io.Writer, defaultPath func() (string, error)) int {
+	todo.AutoBackup = os.Getenv("TODO_AUTOBACKUP") == "1"
 	path, err := defaultPath()
 	if err != nil {
 		return fail(stderr, err)

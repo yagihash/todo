@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -287,5 +288,123 @@ func TestUpdateResolvesLinkOnce(t *testing.T) {
 	}
 	if string(bAfter) != string(bBefore) {
 		t.Errorf("B was changed:\n%s", bAfter)
+	}
+}
+
+func autoBackupSetup(t *testing.T) string {
+	t.Helper()
+	AutoBackup = true
+	base := time.Date(2026, 3, 4, 5, 6, 7, 0, time.Local)
+	n := 0
+	backupClock = func() time.Time { n++; return base.Add(time.Duration(n) * time.Second) }
+	t.Cleanup(func() { AutoBackup = false; backupClock = time.Now })
+	return filepath.Join(t.TempDir(), "todos.json")
+}
+
+func TestAutoBackupKeepsEachPreviousState(t *testing.T) {
+	path := autoBackupSetup(t)
+	var states []string
+	for i := range 3 {
+		if err := Update(path, func(l *List) error {
+			_, err := l.Add("task " + strconv.Itoa(i))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(path)
+		states = append(states, string(data))
+	}
+	backups, err := Backups(path)
+	if err != nil || len(backups) != 2 {
+		t.Fatalf("backups = %v, %v; want 2 (the first update has no file to back up)", backups, err)
+	}
+	// Newest first: states before the 3rd and 2nd saves.
+	for i, b := range backups {
+		data, _ := os.ReadFile(b.Path)
+		if want := states[1-i]; string(data) != want {
+			t.Errorf("backup %d = %q, want %q", i, data, want)
+		}
+	}
+	if err := Update(path, func(l *List) error { _, err := l.Add("x"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if backups, _ = Backups(path); len(backups) != 3 {
+		t.Fatalf("after 4 updates: %d backups, want 3", len(backups))
+	}
+}
+
+func TestAutoBackupLimit(t *testing.T) {
+	path := autoBackupSetup(t)
+	for range 12 {
+		if err := Update(path, func(l *List) error { _, err := l.Add("t"); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if backups, _ := Backups(path); len(backups) != MaxBackups {
+		t.Fatalf("%d backups, want %d", len(backups), MaxBackups)
+	}
+}
+
+func TestAutoBackupNotOnFailureOrOff(t *testing.T) {
+	path := autoBackupSetup(t)
+	if err := Update(path, func(l *List) error { _, err := l.Add("a"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("boom")
+	if err := Update(path, func(*List) error { return boom }); !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+	if backups, _ := Backups(path); len(backups) != 0 {
+		t.Fatalf("failing fn left %d backups", len(backups))
+	}
+	AutoBackup = false
+	if err := Update(path, func(l *List) error { _, err := l.Add("b"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if backups, _ := Backups(path); len(backups) != 0 {
+		t.Fatalf("setting off left %d backups", len(backups))
+	}
+}
+
+func TestAutoBackupSameSecondKeepsFirst(t *testing.T) {
+	path := autoBackupSetup(t)
+	backupClock = func() time.Time { return time.Date(2026, 3, 4, 5, 6, 7, 0, time.Local) }
+	for _, s := range []string{"a", "b", "c"} {
+		if err := Update(path, func(l *List) error { _, err := l.Add(s); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backups, _ := Backups(path)
+	if len(backups) != 1 {
+		t.Fatalf("%d backups, want 1", len(backups))
+	}
+	l, err := Load(backups[0].Path)
+	if err != nil || len(l.Tasks()) != 1 {
+		t.Fatalf("backup should hold the state before the 2nd save: %v %v", l, err)
+	}
+}
+
+func TestAutoBackupFailureStopsSave(t *testing.T) {
+	path := autoBackupSetup(t)
+	if err := Update(path, func(l *List) error { _, err := l.Add("a"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	err := Update(path, func(l *List) error { _, err := l.Add("b"); return err })
+	os.Chmod(dir, 0o700)
+	if err == nil {
+		t.Skip("directory stays writable (running as root?)")
+	}
+	if !strings.Contains(err.Error(), "autobackup") {
+		t.Fatalf("err = %v, want the autobackup error", err)
+	}
+	after, _ := os.ReadFile(path)
+	if string(before) != string(after) {
+		t.Fatal("file changed although the backup failed")
 	}
 }
