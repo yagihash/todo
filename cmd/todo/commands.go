@@ -13,11 +13,15 @@ type command struct {
 	flags    []string // the flags the command accepts
 	args     []string // the words that complete the first argument, if fixed
 	ids      bool     // the first argument is a task ID, completed from the list
+	idsFrom  string   // "trash" to complete the IDs from the trash instead of the list
 	hidden   bool     // a helper for the scripts: not in the usage or the completions
 }
 
 // idsCommand is the hidden command that the scripts call to list the tasks.
 const idsCommand = "__ids"
+
+// idsTrash is the argument of idsCommand that lists the trashed tasks.
+const idsTrash = "trash"
 
 var shells = []string{"bash", "zsh", "fish"}
 
@@ -42,7 +46,10 @@ var commands = []command{
 	},
 	{name: "archive", synopsis: "archive", desc: []string{"move every done task to the archive"}},
 	{name: "done", ids: true, synopsis: "done ID", desc: []string{"mark a task as done"}},
-	{name: "remove", ids: true, synopsis: "remove ID", desc: []string{"remove a task"}},
+	{name: "remove", ids: true, synopsis: "remove ID", desc: []string{"remove a task (it stays in the trash for 30 days)"}},
+	{name: "trash", synopsis: "trash", desc: []string{"list the removed tasks with the date they were removed"}},
+	{name: "restore", ids: true, idsFrom: idsTrash, synopsis: "restore ID", desc: []string{"put a task from the trash back in the list"}},
+	{name: "purge", synopsis: "purge", desc: []string{"empty the trash for good"}},
 	{name: "edit", ids: true, synopsis: "edit ID TEXT...", desc: []string{"change the text of a task"}},
 	{name: "move", ids: true, synopsis: "move ID POS", desc: []string{"move a task to line POS of the list (counted from 1)"}},
 	{name: "tag", ids: true, synopsis: "tag ID TAG...", desc: []string{"add tags to a task"}},
@@ -93,7 +100,8 @@ var commands = []command{
 		synopsis: "__ids",
 		desc: []string{
 			"helper for the completion scripts, not meant for people:",
-			"print the ID and the text of each task, separated by a tab",
+			"print the ID and the text of each task (of each trashed task with",
+			"the argument trash), separated by a tab",
 		},
 		hidden: true,
 	},
@@ -154,6 +162,15 @@ func completionScript(shell string) (string, bool) {
 	return "", false
 }
 
+// idsArg is what follows idsCommand (or the helper that calls it) for c: a
+// space and the argument, or nothing.
+func idsArg(c command) string {
+	if c.idsFrom == "" {
+		return ""
+	}
+	return " " + c.idsFrom
+}
+
 func words(w []string) string { return strings.Join(w, " ") }
 
 // arms writes one case arm per command that has flags or fixed arguments.
@@ -192,7 +209,7 @@ _todo() {
 		}
 		if c.ids {
 			s += `      if [ "$COMP_CWORD" -eq 2 ]; then
-        COMPREPLY=($(compgen -W "$("${COMP_WORDS[0]}" ` + idsCommand + ` 2>/dev/null | cut -f1)" -- "$cur"))
+        COMPREPLY=($(compgen -W "$("${COMP_WORDS[0]}" ` + idsCommand + idsArg(c) + ` 2>/dev/null | cut -f1)" -- "$cur"))
       fi
 `
 		}
@@ -213,7 +230,7 @@ func zshScript() string {
 _todo_ids() {
   local -a ids
   local line text
-  for line in ${(f)"$("${words[1]}" ` + idsCommand + ` 2>/dev/null)"}; do
+  for line in ${(f)"$("${words[1]}" ` + idsCommand + ` $1 2>/dev/null)"}; do
     text=${line#*$'\t'}
     text=${text//\\/\\\\}
     ids+=("${line%%$'\t'*}:${text//:/\\:}")
@@ -236,7 +253,7 @@ _todo() {
 			s += "      if (( CURRENT == 3 )); then\n        compadd -- " + words(c.args) + "\n      fi\n"
 		}
 		if c.ids {
-			s += "      if (( CURRENT == 3 )); then\n        _todo_ids\n      fi\n"
+			s += "      if (( CURRENT == 3 )); then\n        _todo_ids" + idsArg(c) + "\n      fi\n"
 		}
 		return s
 	})
@@ -254,7 +271,7 @@ fi
 func fishScript() string {
 	var b strings.Builder
 	b.WriteString("# fish completion for todo\ncomplete -c todo -f\n")
-	b.WriteString("function __todo_ids\n    command (commandline -opc)[1] " + idsCommand + " 2>/dev/null\nend\n")
+	b.WriteString("function __todo_ids\n    command (commandline -opc)[1] " + idsCommand + " $argv 2>/dev/null\nend\n")
 	b.WriteString("complete -c todo -n __fish_use_subcommand -a '" + words(commandNames()) + "'\n")
 	for _, c := range commands {
 		cond := "__fish_seen_subcommand_from " + c.name
@@ -266,7 +283,7 @@ func fishScript() string {
 				words(c.args) + "' -a '" + words(c.args) + "'\n")
 		}
 		if c.ids {
-			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 2' -a '(__todo_ids)'\n")
+			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 2' -a '(__todo_ids" + idsArg(c) + ")'\n")
 		}
 	}
 	return b.String()

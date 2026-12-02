@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -55,7 +56,7 @@ func TestUsageHidesIDs(t *testing.T) {
 		t.Errorf("usage mentions __ids:\n%s", usage)
 	}
 	for _, shell := range shells {
-		if strings.Contains(script(t, shell), "__ids 2>/dev/null") == false {
+		if !regexp.MustCompile(`__ids( \S+)? 2>/dev/null`).MatchString(script(t, shell)) {
 			t.Errorf("%s script does not call __ids", shell)
 		}
 	}
@@ -166,7 +167,7 @@ func TestBashCompletion(t *testing.T) {
 		line string // the words; the last one is the one being completed
 		want string
 	}{
-		{"todo ", "add list archive done remove edit move tag untag note show prio find due stats tui completion"},
+		{"todo ", "add list archive done remove trash restore purge edit move tag untag note show prio find due stats tui completion"},
 		{"todo l", "list"},
 		{"todo a", "add archive"},
 		{"todo list --", "--open --done --tag --prio --sort --overdue --due-before --archived --no-summary"},
@@ -180,6 +181,10 @@ func TestBashCompletion(t *testing.T) {
 		{"todo done ", "1 2 3"},
 		{"todo done 2", "2"},
 		{"todo remove ", "1 2 3"},
+		{"todo restore ", "4"},
+		{"todo restore 1", ""},
+		{"todo trash ", ""},
+		{"todo purge ", ""},
 		{"todo edit ", "1 2 3"},
 		{"todo tag ", "1 2 3"},
 		{"todo untag ", "1 2 3"},
@@ -189,6 +194,10 @@ func TestBashCompletion(t *testing.T) {
 		{"todo add ", ""},
 	}
 	path := writeList(t, "one", "two: with colon", "three")
+	runCmd(t, path, "add", "four")
+	if code, _, e := runCmd(t, path, "remove", "4"); code != 0 {
+		t.Fatal(e)
+	}
 	wrapper := filepath.Join(t.TempDir(), "todo")
 	sh := "#!/bin/sh\nTODO_TEST_AS_MAIN=1 TODO_FILE='" + path + "' exec '" + os.Args[0] + "' \"$@\"\n"
 	if err := os.WriteFile(wrapper, []byte(sh), 0o700); err != nil {

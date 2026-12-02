@@ -29,7 +29,8 @@ Or run it directly: `go run ./cmd/todo list`.
 
   Days are counted on the calendar, so a daylight saving change does not shift them. An invalid date or an unknown ID exits with 1 and changes nothing; a missing ID or date, an ID that is not a number, both a date and `--clear`, or an unknown flag prints the usage and exits with 2. `todo show` prints the due date after the task as `(due YYYY-MM-DD)`.
 - `todo done ID` marks a task as done and prints it.
-- `todo remove ID` removes a task and prints it.
+- `todo remove ID` removes a task and prints it. The task goes to the trash and stays there for 30 days; after that it is dropped.
+- `todo trash` lists the trashed tasks, one per line, with the ID right-aligned, the day it was removed (`YYYY-MM-DD`, local time) and the text, oldest removal first. An empty trash prints nothing. `todo restore ID` puts a trashed task back at the end of the list with its ID and prints it like `add`; an unknown ID is an error (exit 1), a missing or non-numeric ID prints the usage and exits with 2. `todo purge` empties the trash for good and prints `purged N tasks` (`purged 1 task` for one). Purged and expired tasks never get their ID back. The TUI's `d` also moves the task to the trash.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
 - `todo archive` moves every done task to the archive and prints `archived N tasks` (`archived 1 task` for one; `archived 0 tasks` and no change to the file when none is done). Archived tasks keep their IDs, which are not reused, and no command that takes an ID (`done`, `edit`, `remove`, ...) finds them. Arguments print the usage and exit with 2.
 - `todo list --archived` prints the archived tasks in the same format as `todo list`, with the summary line unless `--no-summary`. It cannot be combined with `--open`, `--done`, `--overdue` or `--due-before` (usage, exit 2); `--tag` and `--prio` still filter. `todo list` without `--archived` never shows archived tasks.
@@ -118,7 +119,7 @@ Errors go to standard error with exit code 1. `todo` with no arguments prints th
 
 `todo completion SHELL` prints a completion script. It completes the commands,
 the flags of `list`, the shells of `completion`, and the IDs of `done`,
-`remove`, `edit`, `move`, `tag` and `untag` (with the text of each task as the hint, where the
+`remove`, `restore` (from the trash), `edit`, `move`, `tag` and `untag` (with the text of each task as the hint, where the
 shell shows one). Load it in the shell you use:
 
 ```sh
