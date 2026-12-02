@@ -32,7 +32,7 @@ func DefaultPath() (string, error) {
 // JSON but breaks the rules: it is neither a list of tasks nor an object with
 // "next_id" and "tasks", task IDs are not positive and unique, or next_id is
 // not greater than every task ID, or a task has an invalid or duplicated tag
-// or more than MaxTags tags.
+// or more than MaxTags tags, or a task has a priority that is not high, normal or low.
 var ErrInvalidFile = errors.New("invalid todo file")
 
 // fileData is the file format: the counter and the tasks.
@@ -88,6 +88,9 @@ func load(path, target string) (*List, error) {
 		}
 	}
 	for i := range fd.Tasks {
+		if fd.Tasks[i].Priority == PriorityNormal {
+			fd.Tasks[i].Priority = "" // normal is kept as none
+		}
 		// Keep the tags sorted, as Tag does, and an empty list as none.
 		if len(fd.Tasks[i].Tags) == 0 {
 			fd.Tasks[i].Tags = nil
@@ -141,6 +144,9 @@ func checkTasks(path string, tasks []Task) (int, error) {
 		first[t.ID] = i + 1
 		if err := checkFileTags(path, t); err != nil {
 			return 0, err
+		}
+		if _, err := storedPriority(t.Priority); t.Priority != "" && err != nil {
+			return 0, fmt.Errorf("%s: task %d: %w: %w", path, t.ID, err, ErrInvalidFile)
 		}
 		maxID = max(maxID, t.ID)
 	}

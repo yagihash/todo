@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +19,18 @@ const (
 // propTexts are the texts the generator picks from; the blank ones must be
 // refused and the others kept after trimming.
 var propTexts = []string{"", " ", "\t\n", "a", "buy milk", "  padded  ", "日本語 task", "with \"quotes\" and \\"}
+
+// propPriorities are the values SetPriority is tried with.
+var propPriorities = []string{"high", "normal", "low", "HIGH", "urgent", ""}
+
+// sameTasks reports whether two task lists are equal; a nil and an empty list
+// of tags are the same.
+func sameTasks(a, b []Task) bool {
+	return slices.EqualFunc(a, b, func(x, y Task) bool {
+		return x.ID == y.ID && x.Text == y.Text && x.Done == y.Done &&
+			x.Priority == y.Priority && slices.Equal(x.Tags, y.Tags)
+	})
+}
 
 // TestListProperties applies random operations to a list and checks the
 // invariants after each one. Sequence n uses the seed propSeed+n; a failure
@@ -52,11 +63,11 @@ func propRun(seed uint64, path string, save bool) error {
 			return fmt.Errorf("%s: %v", where, problem)
 		}
 
-		if failed && (!tasksEqual(l.Tasks(), before.Tasks()) || l.nextID != before.nextID) {
+		if failed && (!sameTasks(l.Tasks(), before.Tasks()) || l.nextID != before.nextID) {
 			return fmt.Errorf("%s: failed but changed the list: before %v/%d, after %v/%d",
 				where, before.Tasks(), before.nextID, l.Tasks(), l.nextID)
 		}
-		if got := l.Tasks(); !tasksEqual(got, model) {
+		if got := l.Tasks(); !sameTasks(got, model) {
 			return fmt.Errorf("%s: tasks %v differ from the model %v", where, got, model)
 		}
 		seen := map[int]bool{}
@@ -93,7 +104,7 @@ func propRoundTrip(l *List, path string) error {
 	if err != nil {
 		return fmt.Errorf("load: %v", err)
 	}
-	if !tasksEqual(got.Tasks(), l.Tasks()) {
+	if !sameTasks(got.Tasks(), l.Tasks()) {
 		return fmt.Errorf("load gave %v, saved %v", got.Tasks(), l.Tasks())
 	}
 	if got.nextID != l.nextID {
@@ -123,7 +134,7 @@ func propApply(rng *rand.Rand, l *List, model *[]Task, maxGiven *int) (desc stri
 
 	var err error
 	var wantFail bool
-	switch rng.IntN(5) {
+	switch rng.IntN(6) {
 	case 0:
 		desc = fmt.Sprintf("Add(%q)", text)
 		var task Task
@@ -163,6 +174,19 @@ func propApply(rng *rand.Rand, l *List, model *[]Task, maxGiven *int) (desc stri
 			*model = slices.Delete(*model, i, i+1)
 			*model = slices.Insert(*model, place-1, task)
 		}
+	case 4:
+		id := pick()
+		p := propPriorities[rng.IntN(len(propPriorities))]
+		desc = fmt.Sprintf("SetPriority(%d, %q)", id, p)
+		i := at(id)
+		_, err = l.SetPriority(id, p)
+		wantFail = i < 0 || p == "HIGH" || p == "urgent" || p == ""
+		if !wantFail {
+			if p == PriorityNormal {
+				p = ""
+			}
+			(*model)[i].Priority = p
+		}
 	default:
 		id := pick()
 		done := rng.IntN(2) == 0
@@ -180,10 +204,4 @@ func propApply(rng *rand.Rand, l *List, model *[]Task, maxGiven *int) (desc stri
 		problem = fmt.Errorf("failed: %v", err)
 	}
 	return desc, err != nil, problem
-}
-
-// tasksEqual reports whether a and b hold the same tasks. Task has a slice
-// field, so slices.Equal cannot compare it.
-func tasksEqual(a, b []Task) bool {
-	return slices.EqualFunc(a, b, func(x, y Task) bool { return reflect.DeepEqual(x, y) })
 }
