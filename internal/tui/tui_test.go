@@ -202,7 +202,7 @@ func TestAdd(t *testing.T) {
 	m, _ = press(t, m, ch('a'))
 	m = typeText(t, m, "buy milk")
 	m, _ = press(t, m, enter)
-	if m.inputOn {
+	if m.typing() {
 		t.Fatal("input mode still on")
 	}
 	if m.cursor != 2 {
@@ -230,12 +230,12 @@ func TestInputBackspace(t *testing.T) {
 	m, _ = press(t, m, ch('a'))
 	m = typeText(t, m, "ab日本")
 	m, _ = press(t, m, backspace)
-	if got := string(m.input); got != "ab日" {
+	if got := string(m.mode.input); got != "ab日" {
 		t.Fatalf("input = %q", got)
 	}
 	m, _ = press(t, m, backspace, backspace, backspace, backspace)
-	if len(m.input) != 0 {
-		t.Fatalf("input = %q", string(m.input))
+	if len(m.mode.input) != 0 {
+		t.Fatalf("input = %q", string(m.mode.input))
 	}
 }
 
@@ -256,14 +256,14 @@ func TestInputEscape(t *testing.T) {
 	m, _ = press(t, m, ch('a'))
 	m = typeText(t, m, "x")
 	m, _ = press(t, m, esc)
-	if m.inputOn || m.View().Content != before {
+	if m.typing() || m.View().Content != before {
 		t.Fatalf("not restored: %q", m.View().Content)
 	}
 	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
 		t.Fatalf("file changed: %q", got)
 	}
 	m, _ = press(t, m, ch('a'))
-	if len(m.input) != 0 {
+	if len(m.mode.input) != 0 {
 		t.Fatal("old text kept")
 	}
 }
@@ -271,8 +271,8 @@ func TestInputEscape(t *testing.T) {
 func TestInputEmpty(t *testing.T) {
 	m, path := newModel(t, "a")
 	m, _ = press(t, m, ch('a'), space, space, enter)
-	if !m.inputOn || string(m.input) != "  " {
-		t.Fatalf("inputOn = %v, input = %q", m.inputOn, string(m.input))
+	if !m.typing() || string(m.mode.input) != "  " {
+		t.Fatalf("typing = %v, input = %q", m.typing(), string(m.mode.input))
 	}
 	if m.message != todo.ErrEmptyText.Error() {
 		t.Fatalf("message = %q", m.message)
@@ -291,8 +291,8 @@ func TestInputIgnoredKeys(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("q quit in input mode")
 	}
-	if string(m.input) != "jq" || m.cursor != 0 || !m.inputOn {
-		t.Fatalf("input = %q, cursor = %d", string(m.input), m.cursor)
+	if string(m.mode.input) != "jq" || m.cursor != 0 || !m.typing() {
+		t.Fatalf("input = %q, cursor = %d", string(m.mode.input), m.cursor)
 	}
 	_, cmd = press(t, m, ctrlC)
 	if cmd == nil {
@@ -313,8 +313,8 @@ func TestInputSaveFailure(t *testing.T) {
 	m, _ = press(t, m, ch('a'))
 	m = typeText(t, m, "new")
 	m, _ = press(t, m, enter)
-	if m.inputOn || m.message == "" {
-		t.Fatalf("inputOn = %v, message = %q", m.inputOn, m.message)
+	if m.typing() || m.message == "" {
+		t.Fatalf("typing = %v, message = %q", m.typing(), m.message)
 	}
 	if got := m.list.Tasks(); len(got) != 1 || got[0].Text != "a" {
 		t.Fatalf("tasks = %+v", got)
@@ -383,8 +383,7 @@ func TestViewSanitizesMessageAndInput(t *testing.T) {
 	if !strings.Contains(got, "open �]0;evil�file�: no\n") {
 		t.Fatalf("View = %q", got)
 	}
-	m.inputOn = true
-	m.input = []rune("p\x1b[2Jq")
+	m.mode = mode{kind: modeAdd, input: []rune("p\x1b[2Jq")}
 	got = m.View().Content
 	checkNoControls(t, got)
 	if !strings.Contains(got, "add> p�[2Jq\n") {
@@ -415,14 +414,14 @@ func TestViewKeepsNormalText(t *testing.T) {
 func TestEdit(t *testing.T) {
 	m, path := newModel(t, "a", "buy milk", "c")
 	m, _ = press(t, m, down, ch('e'))
-	if !m.inputOn || string(m.input) != "buy milk" {
-		t.Fatalf("inputOn = %v, input = %q", m.inputOn, string(m.input))
+	if !m.typing() || string(m.mode.input) != "buy milk" {
+		t.Fatalf("typing = %v, input = %q", m.typing(), string(m.mode.input))
 	}
 	m, _ = press(t, m, backspace, backspace, backspace, backspace)
 	m = typeText(t, m, "eggs")
 	m, _ = press(t, m, enter)
-	if m.inputOn || m.cursor != 1 {
-		t.Fatalf("inputOn = %v, cursor = %d", m.inputOn, m.cursor)
+	if m.typing() || m.cursor != 1 {
+		t.Fatalf("typing = %v, cursor = %d", m.typing(), m.cursor)
 	}
 	if got := m.list.Tasks()[1].Text; got != "buy eggs" {
 		t.Fatalf("memory = %q", got)
@@ -461,14 +460,14 @@ func TestEditEscape(t *testing.T) {
 	m, path := newModel(t, "a")
 	before := m.View().Content
 	m, _ = press(t, m, ch('e'), ch('x'), esc)
-	if m.inputOn || m.editing || m.View().Content != before {
+	if m.typing() || (m.mode.kind == modeEdit) || m.View().Content != before {
 		t.Fatalf("not restored: %q", m.View().Content)
 	}
 	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
 		t.Fatalf("file changed: %q", got)
 	}
 	m, _ = press(t, m, ch('a'))
-	if m.editing || len(m.input) != 0 {
+	if (m.mode.kind == modeEdit) || len(m.mode.input) != 0 {
 		t.Fatal("add mode inherited edit state")
 	}
 }
@@ -480,8 +479,8 @@ func TestEditDroppedControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _ = press(t, m, down, ch('e'))
-	if m.message != droppedMessage || string(m.input) != "x[31my" {
-		t.Fatalf("message = %q, input = %q", m.message, string(m.input))
+	if m.message != droppedMessage || string(m.mode.input) != "x[31my" {
+		t.Fatalf("message = %q, input = %q", m.message, string(m.mode.input))
 	}
 	want := "  1  [ ] a\n> 2  [ ] x\uFFFD[31m\uFFFDy\nedit> x[31my\n" + droppedMessage + "\n" + editHelp + "\n"
 	if got := m.View().Content; got != want {
@@ -509,8 +508,8 @@ func TestEditNoMessageForNormalText(t *testing.T) {
 func TestEditEmpty(t *testing.T) {
 	m, path := newModel(t, "a")
 	m, _ = press(t, m, ch('e'), backspace, space, enter)
-	if !m.inputOn || !m.editing || string(m.input) != " " {
-		t.Fatalf("inputOn = %v, input = %q", m.inputOn, string(m.input))
+	if !m.typing() || !(m.mode.kind == modeEdit) || string(m.mode.input) != " " {
+		t.Fatalf("typing = %v, input = %q", m.typing(), string(m.mode.input))
 	}
 	if m.message != todo.ErrEmptyText.Error() {
 		t.Fatalf("message = %q", m.message)
@@ -531,8 +530,8 @@ func TestEditSaveFailure(t *testing.T) {
 	}
 	m.path = filepath.Join(file, "todo.json")
 	m, _ = press(t, m, down, ch('e'), ch('x'), enter)
-	if m.inputOn || m.editing || m.message == "" {
-		t.Fatalf("inputOn = %v, message = %q", m.inputOn, m.message)
+	if m.typing() || (m.mode.kind == modeEdit) || m.message == "" {
+		t.Fatalf("typing = %v, message = %q", m.typing(), m.message)
 	}
 	if got := m.list.Tasks(); got[1].Text != "b" {
 		t.Fatalf("tasks = %+v", got)
@@ -545,7 +544,7 @@ func TestEditSaveFailure(t *testing.T) {
 func TestEditOnEmptyList(t *testing.T) {
 	m, path := newModel(t)
 	m, cmd := press(t, m, ch('e'))
-	if cmd != nil || m.inputOn {
+	if cmd != nil || m.typing() {
 		t.Fatal("edit mode on an empty list")
 	}
 	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
@@ -578,12 +577,12 @@ func texts(m Model) []string {
 func TestRemoveConfirm(t *testing.T) {
 	m, path := newModel(t, "a", "b", "c")
 	m, _ = press(t, m, down, ch('d'))
-	if !m.removing || m.message != `remove 2 "b"? y to confirm` {
-		t.Fatalf("removing = %v, message = %q", m.removing, m.message)
+	if !(m.mode.kind == modeConfirmRemove) || m.message != `remove 2 "b"? y to confirm` {
+		t.Fatalf("removing = %v, message = %q", (m.mode.kind == modeConfirmRemove), m.message)
 	}
 	m, _ = press(t, m, ch('y'))
-	if m.removing || m.message != "" {
-		t.Fatalf("removing = %v, message = %q", m.removing, m.message)
+	if (m.mode.kind == modeConfirmRemove) || m.message != "" {
+		t.Fatalf("removing = %v, message = %q", (m.mode.kind == modeConfirmRemove), m.message)
 	}
 	if got := loadTexts(t, path); !slices.Equal(got, []string{"a", "c"}) {
 		t.Fatalf("saved = %q", got)
@@ -594,8 +593,8 @@ func TestRemoveCancel(t *testing.T) {
 	for _, key := range []tea.KeyPressMsg{ch('n'), ch('j'), ch('d'), enter, space, ch('Y')} {
 		m, path := newModel(t, "a", "b")
 		m, _ = press(t, m, ch('d'), key)
-		if m.removing || m.cursor != 0 || !slices.Equal(texts(m), []string{"a", "b"}) {
-			t.Fatalf("key %v: removing = %v, cursor = %d, tasks = %q", key, m.removing, m.cursor, texts(m))
+		if (m.mode.kind == modeConfirmRemove) || m.cursor != 0 || !slices.Equal(texts(m), []string{"a", "b"}) {
+			t.Fatalf("key %v: removing = %v, cursor = %d, tasks = %q", key, (m.mode.kind == modeConfirmRemove), m.cursor, texts(m))
 		}
 		if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
 			t.Fatalf("file changed: %q", got)
@@ -638,7 +637,7 @@ func TestRemoveLastTaskLeavesEmptyList(t *testing.T) {
 func TestRemoveOnEmptyList(t *testing.T) {
 	m, path := newModel(t)
 	m, cmd := press(t, m, ch('d'))
-	if cmd != nil || m.removing || m.message != "" {
+	if cmd != nil || (m.mode.kind == modeConfirmRemove) || m.message != "" {
 		t.Fatal("remove mode on an empty list")
 	}
 	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) {
@@ -668,8 +667,8 @@ func TestRemoveSaveFailure(t *testing.T) {
 	}
 	m.path = filepath.Join(file, "todo.json")
 	m, _ = press(t, m, down, ch('d'), ch('y'))
-	if !m.removing || m.message == "" {
-		t.Fatalf("removing = %v, message = %q", m.removing, m.message)
+	if !(m.mode.kind == modeConfirmRemove) || m.message == "" {
+		t.Fatalf("removing = %v, message = %q", (m.mode.kind == modeConfirmRemove), m.message)
 	}
 	if got := texts(m); !slices.Equal(got, []string{"a", "b"}) || m.cursor != 1 {
 		t.Fatalf("tasks = %q, cursor = %d", got, m.cursor)
@@ -835,8 +834,8 @@ func TestRemoveGone(t *testing.T) {
 	m, _ = press(t, m, ch('j'), ch('d'))
 	other(t, path, func(l *todo.List) error { _, err := l.Remove(2); return err })
 	m, _ = press(t, m, ch('y'))
-	if m.message != "task 2 is gone" || m.removing {
-		t.Fatalf("message = %q, removing = %v", m.message, m.removing)
+	if m.message != "task 2 is gone" || (m.mode.kind == modeConfirmRemove) {
+		t.Fatalf("message = %q, removing = %v", m.message, (m.mode.kind == modeConfirmRemove))
 	}
 	if got := texts(m); !slices.Equal(got, []string{"a", "c"}) || m.cursor != 1 {
 		t.Fatalf("tasks = %q, cursor = %d", got, m.cursor)
@@ -848,8 +847,8 @@ func TestEditGone(t *testing.T) {
 	m, _ = press(t, m, ch('j'), ch('e'))
 	other(t, path, func(l *todo.List) error { _, err := l.Remove(2); return err })
 	m, _ = press(t, m, ch('x'), enter)
-	if m.message != "task 2 is gone" || m.inputOn {
-		t.Fatalf("message = %q, inputOn = %v", m.message, m.inputOn)
+	if m.message != "task 2 is gone" || m.typing() {
+		t.Fatalf("message = %q, typing = %v", m.message, m.typing())
 	}
 	if got := texts(m); !slices.Equal(got, []string{"a"}) || m.cursor != 0 {
 		t.Fatalf("tasks = %q, cursor = %d", got, m.cursor)
@@ -914,12 +913,12 @@ func TestLockedKeepsScreen(t *testing.T) {
 			t.Errorf("toggle: message = %q, tasks = %+v", m.message, m.list.Tasks())
 		}
 		m, _ = press(t, m, ch('e'), ch('x'), enter)
-		if m.message != lockedMessage || !m.inputOn || string(m.input) != "bx" {
-			t.Errorf("edit: message = %q, inputOn = %v, input = %q", m.message, m.inputOn, string(m.input))
+		if m.message != lockedMessage || !m.typing() || string(m.mode.input) != "bx" {
+			t.Errorf("edit: message = %q, typing = %v, input = %q", m.message, m.typing(), string(m.mode.input))
 		}
 		m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape}, ch('d'), ch('y'))
-		if m.message != lockedMessage || !m.removing || len(m.list.Tasks()) != 2 {
-			t.Errorf("remove: message = %q, removing = %v", m.message, m.removing)
+		if m.message != lockedMessage || !(m.mode.kind == modeConfirmRemove) || len(m.list.Tasks()) != 2 {
+			t.Errorf("remove: message = %q, removing = %v", m.message, (m.mode.kind == modeConfirmRemove))
 		}
 		return nil
 	})
@@ -1070,11 +1069,11 @@ func TestMoveTaskLocked(t *testing.T) {
 func TestMoveTaskKeysInModes(t *testing.T) {
 	m, path := newModel(t, "a", "b")
 	m, _ = press(t, m, ch('a'), ch('J'), ch('K'))
-	if string(m.input) != "JK" {
-		t.Fatalf("input = %q", string(m.input))
+	if string(m.mode.input) != "JK" {
+		t.Fatalf("input = %q", string(m.mode.input))
 	}
 	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape}, ch('d'), ch('J'))
-	if m.removing {
+	if m.mode.kind == modeConfirmRemove {
 		t.Fatal("still removing")
 	}
 	m, _ = press(t, m, down, ch('d'), ch('K'))
@@ -1381,5 +1380,62 @@ func TestIndexOf(t *testing.T) {
 	}
 	if got := m.indexOf(99); got != 1 {
 		t.Fatalf("indexOf(99) = %d, want the last index", got)
+	}
+}
+
+// TestModesAndKeys goes through every mode with every key the TUI knows and
+// checks that the model stays in one of the four modes, that a key of one
+// mode does not act in another, and that nothing but the modes' own keys
+// changes the data of a mode.
+func TestModesAndKeys(t *testing.T) {
+	keys := []tea.KeyPressMsg{
+		ch('q'), ctrlC, ch('j'), down, ch('k'), up, ch('K'), ch('J'),
+		space, enter, ch('a'), ch('d'), ch('e'), ch('y'), ch('x'),
+		{Code: tea.KeyEscape}, {Code: tea.KeyBackspace},
+		{Code: 'k', Mod: tea.ModShift, Text: "K"},
+		{Code: 'j', Mod: tea.ModShift, Text: "J"},
+	}
+	modes := map[string]func(Model) Model{
+		"list":   func(m Model) Model { return m },
+		"add":    func(m Model) Model { m.mode = mode{kind: modeAdd}; return m },
+		"edit":   func(m Model) Model { m.mode = mode{kind: modeEdit, id: 2, input: []rune("b")}; return m },
+		"remove": func(m Model) Model { m.mode = mode{kind: modeConfirmRemove, id: 2}; return m },
+	}
+	for from, setup := range modes {
+		for _, key := range keys {
+			m, path := newModel(t, "a", "b", "c")
+			m = setup(m)
+			m.cursor = 1
+			before := m.mode.kind
+			next, _ := m.Update(key)
+			got := next.(Model)
+			switch got.mode.kind {
+			case modeList, modeAdd, modeEdit, modeConfirmRemove:
+			default:
+				t.Fatalf("%s, key %q: mode %d is not one of the four", from, key.Keystroke(), got.mode.kind)
+			}
+			if got.mode.kind != modeEdit && got.mode.kind != modeConfirmRemove && got.mode.id != 0 {
+				t.Errorf("%s, key %q: id %d kept in mode %d", from, key.Keystroke(), got.mode.id, got.mode.kind)
+			}
+			if got.mode.kind != modeAdd && got.mode.kind != modeEdit && got.mode.input != nil {
+				t.Errorf("%s, key %q: input kept in mode %d", from, key.Keystroke(), got.mode.kind)
+			}
+			if before == modeAdd || before == modeEdit {
+				// A printable key is text: it goes to the input, whatever it does in the list.
+				if len(key.Text) == 1 && key.Text[0] >= ' ' {
+					if got.mode.kind != before || got.cursor != 1 || !strings.HasSuffix(string(got.mode.input), key.Text) {
+						t.Errorf("%s, key %q: not taken as text (mode %d, cursor %d, input %q)", from, key.Keystroke(), got.mode.kind, got.cursor, string(got.mode.input))
+					}
+				}
+			}
+			if before == modeConfirmRemove && key.Keystroke() != "y" && key.Keystroke() != "ctrl+c" {
+				if got.mode.kind != modeList || !slices.Equal(loadTexts(t, path), []string{"a", "b", "c"}) {
+					t.Errorf("remove, key %q: not cancelled", key.Keystroke())
+				}
+			}
+			if before == modeList && key.Keystroke() == "y" && got.mode.kind != modeList {
+				t.Errorf("list: y changed the mode")
+			}
+		}
 	}
 }
