@@ -19,7 +19,15 @@ Or run it directly: `go run ./cmd/todo list`.
   `todo list --no-summary` leaves out the summary line, so that a script can read one task per line (`todo list --no-summary | wc -l` counts the tasks); it can be combined with `--open` or `--done`, which never print it.
   `todo list` prints the tags of a task after its text as ` #a #b` (sorted). `todo list --tag TAG` (or `--tag=TAG`) shows only the tasks that have the tag; give `--tag` several times to require every tag. A leading `#` is accepted; an invalid tag or a missing value exits with 2. It combines with `--open`, `--done` and `--no-summary`; the summary line counts only the tasks shown, and `--open`/`--done` still print no summary.
   `todo list` marks a task of high priority with `!` and of low priority with `.` in the column just before the checkbox (the second space between the ID and `[`): `1 ![ ] text`, `2 .[x] text`. A normal task prints as before: `3  [ ] text`. `todo list --prio high|normal|low` shows only the tasks with that priority, and `todo list --sort prio` shows high, then normal, then low, keeping the saved order inside each group (the file does not change). A value other than these exits with 2. Both combine with `--open`, `--done`, `--tag` and `--no-summary`.
+  `todo list` shows the due date of a task after its text as ` (due YYYY-MM-DD)`, before the tags. An open task due before today also gets the text `OVERDUE` inside the parentheses: ` (due 2026-03-11 OVERDUE)`. A done task is never overdue, and a task due today is not overdue. `todo list --overdue` shows only open tasks due before today. `todo list --due-before DATE` (or `--due-before=DATE`) shows only tasks that have a due date before DATE; DATE is read like the one of `todo due` (`YYYY-MM-DD`, `today`, `tomorrow`, `+Nd`, `mon` to `sun`). Both combine with `--open`, `--done`, `--tag`, `--prio` and each other (all must match); the summary line counts only the tasks shown. An invalid DATE exits with 1; a missing value exits with 2 and prints the usage. Tasks without a due date print as before.
 - `todo prio ID high|normal|low` sets the priority of a task and prints it. An invalid value or an unknown ID exits with 1 and changes nothing; a missing argument or an ID that is not a number prints the usage and exits with 2.
+- `todo due ID DATE` sets the due date of a task and prints one line with the date as `YYYY-MM-DD`; `todo due ID --clear` removes it. DATE is read in lowercase, with no space, in the local time zone:
+  - `YYYY-MM-DD`: that day (a day that does not exist, such as `2026-02-30`, or a year after 9999 is an error)
+  - `today`, `tomorrow`
+  - `+Nd`: N days after today, N from 0 to 3650 (`+0d` is today)
+  - `mon` … `sun`: the next such day after today, never today (on a Monday, `mon` is 7 days away)
+
+  Days are counted on the calendar, so a daylight saving change does not shift them. An invalid date or an unknown ID exits with 1 and changes nothing; a missing ID or date, an ID that is not a number, both a date and `--clear`, or an unknown flag prints the usage and exits with 2. `todo show` prints the due date after the task as `(due YYYY-MM-DD)`.
 - `todo done ID` marks a task as done and prints it.
 - `todo remove ID` removes a task and prints it.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
@@ -145,6 +153,7 @@ The IDs are read by running `todo` itself, so `todo` must be found in `PATH`.
 - `a`: add a task. Type the text, then enter to add it or esc to cancel.
 - `e`: edit the task under the cursor. The text is put in the input line; change it, then enter to save or esc to cancel.
 - `d`: remove the task under the cursor. The screen asks `remove 3 "text"? y to confirm`; `y` removes it, any other key cancels.
+- `/`: search. A line opens at the bottom; as you type, the list shows only the tasks whose text contains every word (the rules of `todo.Matches`: case is ignored, words may come in any order). enter keeps the filter and returns to the normal keys; esc, while typing or in the list while a filter is on, clears it. While a filter is on, the bottom shows the words, space, `e` and `d` act on the task under the cursor in the filtered view, and `K`/`J` are disabled with a message.
 - `q` or ctrl+c: quit.
 
 Each row has a one-cell column for the priority between the done box and the text: `!` for high, `.` for low and a space for normal. The TUI only shows it; it does not change or sort by priority.

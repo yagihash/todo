@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -23,6 +24,10 @@ var runTUI = func(l *todo.List, path string) error {
 	_, err := tea.NewProgram(tui.New(l, path)).Run()
 	return err
 }
+
+// now is the clock of due. Tests replace it so that no test depends on the
+// real time.
+var now = time.Now
 
 func main() {
 	os.Exit(start(os.Args[1:], os.Stdout, os.Stderr, todo.DefaultPath))
@@ -70,6 +75,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return prio(args[1:], stdout, stderr, path)
 	case "find":
 		return find(args[1:], stdout, stderr, path)
+	case "due":
+		return due(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
@@ -93,19 +100,36 @@ func formatWidth(t todo.Task, width int) string {
 	return fmt.Sprintf("%*d  [%s] %s", width, t.ID, mark, todo.Safe(t.Text))
 }
 
-// formatListLine formats a task for list: formatWidth followed by its tags as
+// formatListLine formats a task for list: formatWidth followed by its due date
+// (when today is not nil) and its tags as
 // " #a #b". The second space between the ID and the checkbox is the priority
 // mark: "!" for high, "." for low, a space for normal.
-func formatListLine(t todo.Task, width int) string {
+func formatListLine(t todo.Task, width int, today *todo.Date) string {
 	s := formatWidth(t, width)
 	if m := prioMark(t.Priority); m != " " {
 		i := strings.Index(s, "  [")
 		s = s[:i+1] + m + s[i+2:]
 	}
+	if today != nil && !t.Due.IsZero() {
+		s += " (due " + t.Due.String()
+		if overdue(t, *today) {
+			s += " " + overdueMark
+		}
+		s += ")"
+	}
 	for _, tag := range t.Tags {
 		s += " #" + tag
 	}
 	return s
+}
+
+// overdueMark is printed by list after the due date of an overdue task.
+const overdueMark = "OVERDUE"
+
+// overdue reports whether t is open and due before today. A task due today,
+// a done task and a task without a due date are not overdue.
+func overdue(t todo.Task, today todo.Date) bool {
+	return !t.Done && !t.Due.IsZero() && t.Due.Compare(today) < 0
 }
 
 // prioMark returns the mark of list for a priority.
@@ -163,7 +187,9 @@ func add(args []string, stdout, stderr io.Writer, path string) int {
 }
 
 func list(args []string, stdout, stderr io.Writer, path string) int {
-	var open, doneOnly, noSummary bool
+	var open, doneOnly, noSummary, overdueOnly bool
+	var dueBefore string
+	var haveDueBefore bool
 	var tags []string
 	var prioFilter string
 	var sortPrio bool
@@ -204,6 +230,16 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 			doneOnly = true
 		case a == "--no-summary":
 			noSummary = true
+		case a == "--overdue":
+			overdueOnly = true
+		case a == "--due-before":
+			if i+1 >= len(args) {
+				return usageErr(fmt.Errorf("list: --due-before needs a value"))
+			}
+			i++
+			dueBefore, haveDueBefore = args[i], true
+		case strings.HasPrefix(a, "--due-before="):
+			dueBefore, haveDueBefore = strings.TrimPrefix(a, "--due-before="), true
 		case a == "--tag":
 			if i+1 >= len(args) {
 				return usageErr(fmt.Errorf("list: --tag needs a value"))
@@ -238,11 +274,35 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 	if open && doneOnly {
 		return fail(stderr, fmt.Errorf("list: --open and --done cannot be used together"))
 	}
+	t0 := now()
+	today, err := todo.ParseDue("today", t0)
+	if err != nil {
+		return fail(stderr, fmt.Errorf("list: %w", err))
+	}
+	var before todo.Date
+	if haveDueBefore {
+		if before, err = todo.ParseDue(dueBefore, t0); err != nil {
+			return fail(stderr, fmt.Errorf("list: --due-before: %w", err))
+		}
+	}
 	l, err := todo.Load(path)
 	if err != nil {
 		return fail(stderr, err)
 	}
 	tasks := l.Tasks()
+	if overdueOnly || haveDueBefore {
+		var shown []todo.Task
+		for _, t := range tasks {
+			if overdueOnly && !overdue(t, today) {
+				continue
+			}
+			if haveDueBefore && (t.Due.IsZero() || t.Due.Compare(before) >= 0) {
+				continue
+			}
+			shown = append(shown, t)
+		}
+		tasks = shown
+	}
 	if len(tags) > 0 {
 		var shown []todo.Task
 		for _, t := range tasks {
@@ -275,14 +335,14 @@ func list(args []string, stdout, stderr io.Writer, path string) int {
 		}
 		w := idWidth(shown)
 		for _, t := range shown {
-			fmt.Fprintln(stdout, formatListLine(t, w))
+			fmt.Fprintln(stdout, formatListLine(t, w, &today))
 		}
 		return 0
 	}
 	n := 0
 	w := idWidth(tasks)
 	for _, t := range tasks {
-		fmt.Fprintln(stdout, formatListLine(t, w))
+		fmt.Fprintln(stdout, formatListLine(t, w, &today))
 		if t.Done {
 			n++
 		}
@@ -335,10 +395,14 @@ func find(args []string, stdout, stderr io.Writer, path string) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	today, err := todo.ParseDue("today", now())
+	if err != nil {
+		return fail(stderr, fmt.Errorf("find: %w", err))
+	}
 	found := l.Find(words...)
 	w := idWidth(found)
 	for _, t := range found {
-		fmt.Fprintln(stdout, formatListLine(t, w))
+		fmt.Fprintln(stdout, formatListLine(t, w, &today))
 	}
 	if len(found) == 0 {
 		return 1
@@ -661,7 +725,11 @@ func show(args []string, stdout, stderr io.Writer, path string) int {
 		if t.ID != id {
 			continue
 		}
-		fmt.Fprintln(stdout, formatListLine(t, 0))
+		line := formatListLine(t, 0, nil)
+		if !t.Due.IsZero() {
+			line += " (due " + t.Due.String() + ")"
+		}
+		fmt.Fprintln(stdout, line)
 		if t.Note != "" {
 			for _, line := range strings.Split(t.Note, "\n") {
 				fmt.Fprintln(stdout, "    "+todo.Safe(line))
@@ -670,4 +738,68 @@ func show(args []string, stdout, stderr io.Writer, path string) int {
 		return 0
 	}
 	return fail(stderr, fmt.Errorf("task %d: %w", id, todo.ErrNotFound))
+}
+
+// due sets or clears the due date of a task: due ID DATE or due ID --clear.
+// A missing ID or DATE, an ID that is not a number, both DATE and --clear or
+// an unknown flag is a usage error (exit 2). An invalid DATE or an unknown ID
+// exits with 1 and leaves the file as it was.
+func due(args []string, stdout, stderr io.Writer, path string) int {
+	usageErr := func(err error) int {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	var pos []string
+	clear := false
+	for _, a := range args {
+		switch {
+		case a == "--clear":
+			clear = true
+		case strings.HasPrefix(a, "--"):
+			return usageErr(fmt.Errorf("due: unknown flag %q", a))
+		default:
+			pos = append(pos, a)
+		}
+	}
+	if len(pos) == 0 {
+		return usageErr(fmt.Errorf("due: expected an ID"))
+	}
+	id, err := strconv.Atoi(pos[0])
+	if err != nil {
+		return usageErr(fmt.Errorf("due: invalid ID %q", pos[0]))
+	}
+	if clear && len(pos) > 1 {
+		return usageErr(fmt.Errorf("due: a date and --clear cannot be used together"))
+	}
+	if !clear && len(pos) < 2 {
+		return usageErr(fmt.Errorf("due: expected a date or --clear"))
+	}
+	if len(pos) > 2 {
+		return usageErr(fmt.Errorf("due: unexpected argument %q", pos[2]))
+	}
+	var date todo.Date
+	if !clear {
+		if date, err = todo.ParseDue(pos[1], now()); err != nil {
+			return fail(stderr, fmt.Errorf("due: %w", err))
+		}
+	}
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		if clear {
+			t, err = l.ClearDue(id)
+		} else {
+			t, err = l.SetDue(id, date)
+		}
+		return err
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if clear {
+		fmt.Fprintf(stdout, "cleared the due date of task %d\n", t.ID)
+	} else {
+		fmt.Fprintf(stdout, "task %d is due %s\n", t.ID, t.Due)
+	}
+	return 0
 }

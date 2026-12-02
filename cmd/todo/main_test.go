@@ -866,3 +866,231 @@ func TestFindPrintsSafeText(t *testing.T) {
 		t.Errorf("code %d, out %q", code, out)
 	}
 }
+
+// setClock fixes the clock of due to the given local day at noon.
+func setClock(t *testing.T, y int, m time.Month, d int) {
+	t.Helper()
+	old := now
+	now = func() time.Time { return time.Date(y, m, d, 12, 0, 0, 0, time.Local) }
+	t.Cleanup(func() { now = old })
+}
+
+func TestDue(t *testing.T) {
+	tests := []struct {
+		name string
+		y, d int
+		m    time.Month
+		date string
+		want string
+	}{
+		{"iso", 2026, 12, time.March, "2027-01-31", "2027-01-31"},
+		{"today", 2026, 12, time.March, "today", "2026-03-12"},
+		{"month end tomorrow", 2026, 31, time.January, "tomorrow", "2026-02-01"},
+		{"month end +1d", 2026, 31, time.January, "+1d", "2026-02-01"},
+		{"year end +1d", 2026, 31, time.December, "+1d", "2027-01-01"},
+		{"leap Feb 28 tomorrow", 2028, 28, time.February, "tomorrow", "2028-02-29"},
+		{"leap Feb 28 +1d", 2028, 28, time.February, "+1d", "2028-02-29"},
+		{"leap Feb 28 +2d", 2028, 28, time.February, "+2d", "2028-03-01"},
+		{"non-leap Feb 28 tomorrow", 2027, 28, time.February, "tomorrow", "2027-03-01"},
+		{"weekday", 2026, 2, time.December, "mon", "2026-12-07"}, // Dec 2 2026 is a Wednesday
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setClock(t, tt.y, tt.m, tt.d)
+			path := filepath.Join(t.TempDir(), "todos.json")
+			runCmd(t, path, "add", "a")
+			code, out, errs := runCmd(t, path, "due", "1", tt.date)
+			if code != 0 || errs != "" || !strings.Contains(out, tt.want) || strings.Count(out, "\n") != 1 {
+				t.Fatalf("due: code=%d out=%q err=%q", code, out, errs)
+			}
+			l, err := todo.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := l.Tasks()[0].Due.String(); got != tt.want {
+				t.Fatalf("saved %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDueClearAndShow(t *testing.T) {
+	setClock(t, 2026, time.March, 12)
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "a")
+	runCmd(t, path, "note", "1", "--text", "n")
+	runCmd(t, path, "due", "1", "+3d")
+	if _, out, _ := runCmd(t, path, "show", "1"); out != "1  [ ] a (due 2026-03-15)\n    n\n" {
+		t.Fatalf("show: %q", out)
+	}
+	if _, out, _ := runCmd(t, path, "list", "--no-summary"); out != "1  [ ] a (due 2026-03-15)\n" {
+		t.Fatalf("list changed: %q", out)
+	}
+	if code, out, errs := runCmd(t, path, "due", "1", "--clear"); code != 0 || out == "" || errs != "" {
+		t.Fatalf("clear: code=%d out=%q err=%q", code, out, errs)
+	}
+	if _, out, _ := runCmd(t, path, "show", "1"); out != "1  [ ] a\n    n\n" {
+		t.Fatalf("show after clear: %q", out)
+	}
+}
+
+func TestDueErrors(t *testing.T) {
+	setClock(t, 2026, time.March, 12)
+	tests := []struct {
+		name string
+		args []string
+		code int
+	}{
+		{"invalid date", []string{"due", "1", "2026-02-30"}, 1},
+		{"garbage date", []string{"due", "1", "soon"}, 1},
+		{"unknown ID", []string{"due", "9", "today"}, 1},
+		{"unknown ID clear", []string{"due", "9", "--clear"}, 1},
+		{"no args", []string{"due"}, 2},
+		{"missing date", []string{"due", "1"}, 2},
+		{"bad ID", []string{"due", "x", "today"}, 2},
+		{"date and clear", []string{"due", "1", "today", "--clear"}, 2},
+		{"unknown flag", []string{"due", "1", "--soon"}, 2},
+		{"extra argument", []string{"due", "1", "today", "now"}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "todos.json")
+			runCmd(t, path, "add", "a")
+			runCmd(t, path, "due", "1", "2030-01-01")
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, out, errs := runCmd(t, path, tt.args...)
+			if code != tt.code || out != "" {
+				t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+			}
+			if tt.code == 1 && (strings.Count(errs, "todo:") != 1 || strings.Count(errs, "\n") != 1) {
+				t.Fatalf("want one line with todo: once, got %q", errs)
+			}
+			if tt.code == 2 && !strings.Contains(errs, "usage:") {
+				t.Fatalf("no usage: %q", errs)
+			}
+			after, _ := os.ReadFile(path)
+			if !bytes.Equal(before, after) {
+				t.Fatalf("file changed:\n%s\n%s", before, after)
+			}
+		})
+	}
+}
+
+// dueList adds tasks with the given due dates ("" for none) and returns the
+// path of the list.
+func dueList(t *testing.T, dues ...string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for i, d := range dues {
+		runCmd(t, path, "add", fmt.Sprintf("t%d", i+1))
+		if d != "" {
+			if code, _, errs := runCmd(t, path, "due", fmt.Sprint(i+1), d); code != 0 {
+				t.Fatalf("due %s: %s", d, errs)
+			}
+		}
+	}
+	return path
+}
+
+func TestListDueAndOverdue(t *testing.T) {
+	tests := []struct {
+		name string
+		y, d int
+		m    time.Month
+		due  string
+		want string
+	}{
+		{"yesterday", 2026, 12, time.March, "2026-03-11", "1  [ ] t1 (due 2026-03-11 OVERDUE)\n"},
+		{"today", 2026, 12, time.March, "2026-03-12", "1  [ ] t1 (due 2026-03-12)\n"},
+		{"tomorrow", 2026, 12, time.March, "2026-03-13", "1  [ ] t1 (due 2026-03-13)\n"},
+		{"month end", 2026, 1, time.February, "2026-01-31", "1  [ ] t1 (due 2026-01-31 OVERDUE)\n"},
+		{"month end today", 2026, 28, time.February, "2026-02-28", "1  [ ] t1 (due 2026-02-28)\n"},
+		{"year end", 2027, 1, time.January, "2026-12-31", "1  [ ] t1 (due 2026-12-31 OVERDUE)\n"},
+		{"year end today", 2026, 31, time.December, "2026-12-31", "1  [ ] t1 (due 2026-12-31)\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setClock(t, tt.y, tt.m, tt.d)
+			path := dueList(t, tt.due)
+			_, out, _ := runCmd(t, path, "list", "--no-summary")
+			if out != tt.want {
+				t.Fatalf("list: got %q, want %q", out, tt.want)
+			}
+			_, out, _ = runCmd(t, path, "list", "--overdue")
+			if want := map[bool]string{true: tt.want + "1 task, 0 done\n", false: ""}[strings.Contains(tt.want, "OVERDUE")]; out != want {
+				t.Fatalf("--overdue: got %q, want %q", out, want)
+			}
+		})
+	}
+}
+
+func TestListDoneNeverOverdue(t *testing.T) {
+	setClock(t, 2026, time.March, 12)
+	path := dueList(t, "2026-03-01", "2026-03-01")
+	runCmd(t, path, "done", "2")
+	want := "1  [ ] t1 (due 2026-03-01 OVERDUE)\n2  [x] t2 (due 2026-03-01)\n2 tasks, 1 done\n"
+	if _, out, _ := runCmd(t, path, "list"); out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+	if _, out, _ := runCmd(t, path, "list", "--overdue"); out != "1  [ ] t1 (due 2026-03-01 OVERDUE)\n1 task, 0 done\n" {
+		t.Fatalf("--overdue: %q", out)
+	}
+	if _, out, _ := runCmd(t, path, "list", "--overdue", "--done"); out != "" {
+		t.Fatalf("--overdue --done: %q", out)
+	}
+}
+
+func TestListDueBefore(t *testing.T) {
+	setClock(t, 2026, time.December, 30)
+	path := dueList(t, "2026-12-30", "2026-12-31", "2027-01-01", "", "2026-12-01")
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--due-before", "2026-12-31"}, "1  [ ] t1 (due 2026-12-30)\n5  [ ] t5 (due 2026-12-01 OVERDUE)\n2 tasks, 0 done\n"},
+		{[]string{"--due-before=tomorrow"}, "1  [ ] t1 (due 2026-12-30)\n5  [ ] t5 (due 2026-12-01 OVERDUE)\n2 tasks, 0 done\n"},
+		{[]string{"--due-before", "+2d"}, "1  [ ] t1 (due 2026-12-30)\n2  [ ] t2 (due 2026-12-31)\n5  [ ] t5 (due 2026-12-01 OVERDUE)\n3 tasks, 0 done\n"},
+		{[]string{"--due-before", "2027-01-02", "--overdue"}, "5  [ ] t5 (due 2026-12-01 OVERDUE)\n1 task, 0 done\n"},
+		{[]string{"--due-before", "2027-01-02", "--done"}, ""},
+		{[]string{"--due-before", "2026-12-01"}, ""},
+	}
+	for _, tt := range tests {
+		code, out, errs := runCmd(t, path, append([]string{"list"}, tt.args...)...)
+		if code != 0 || errs != "" || out != tt.want {
+			t.Errorf("%v: code=%d out=%q err=%q, want %q", tt.args, code, out, errs, tt.want)
+		}
+	}
+	runCmd(t, path, "tag", "2", "x")
+	runCmd(t, path, "prio", "2", "high")
+	_, out, _ := runCmd(t, path, "list", "--due-before", "2027-01-01", "--tag", "x", "--prio", "high", "--open")
+	if out != "2 ![ ] t2 (due 2026-12-31) #x\n" {
+		t.Fatalf("combined: %q", out)
+	}
+}
+
+func TestListDueErrors(t *testing.T) {
+	setClock(t, 2026, time.March, 12)
+	path := dueList(t, "2026-03-01")
+	for _, tt := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{"list", "--due-before", "2026-02-30"}, 1},
+		{[]string{"list", "--due-before=soon"}, 1},
+		{[]string{"list", "--due-before"}, 2},
+	} {
+		code, out, errs := runCmd(t, path, tt.args...)
+		if code != tt.code || out != "" {
+			t.Fatalf("%v: code=%d out=%q err=%q", tt.args, code, out, errs)
+		}
+		if tt.code == 1 && (strings.Count(errs, "todo:") != 1 || strings.Count(errs, "\n") != 1) {
+			t.Fatalf("%v: want one line, got %q", tt.args, errs)
+		}
+		if tt.code == 2 && !strings.Contains(errs, "usage:") {
+			t.Fatalf("%v: no usage: %q", tt.args, errs)
+		}
+	}
+}
