@@ -12,37 +12,39 @@ import (
 	"github.com/yagihash/todo/internal/todo"
 )
 
-// BenchmarkView measures View on an 80x24 terminal for lists of n tasks, with
-// the cursor on the first task ("top") and in the middle of the list
-// ("middle").
-func BenchmarkView(b *testing.B) {
-	for _, n := range []int{1000, 100000} {
-		for _, where := range []string{"top", "middle"} {
-			name := fmt.Sprintf("n=%d", n)
-			if where == "middle" {
-				name += "/middle"
-			}
-			b.Run(name, func(b *testing.B) {
-				l, err := todo.Load(benchFile(b, n))
-				if err != nil {
-					b.Fatal(err)
-				}
-				m := New(l, filepath.Join(b.TempDir(), "todo.json"))
-				next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-				m = next.(Model)
-				if where == "middle" {
-					m = moveToMiddle(b, m, n)
-				}
-				if got := m.View().Content; got == "" {
-					b.Fatal("empty view")
-				}
-				b.ReportAllocs()
-				b.ResetTimer()
-				for b.Loop() {
-					_ = m.View()
-				}
-			})
+var viewSizes = []int{1000, 100000}
+
+// viewBench measures View on an 80x24 terminal for a list of n tasks, with
+// the cursor on the first task or, if middle is set, in the middle of the list.
+func viewBench(n int, middle bool) func(*testing.B) {
+	return func(b *testing.B) {
+		l, err := todo.Load(benchFile(b, n))
+		if err != nil {
+			b.Fatal(err)
 		}
+		m := New(l, filepath.Join(b.TempDir(), "todo.json"))
+		next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		m = next.(Model)
+		if middle {
+			m = moveToMiddle(b, m, n)
+		}
+		if got := m.View().Content; got == "" {
+			b.Fatal("empty view")
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			_ = m.View()
+		}
+	}
+}
+
+// BenchmarkView measures View for lists of n tasks, with the cursor on the
+// first task ("top") and in the middle of the list ("middle").
+func BenchmarkView(b *testing.B) {
+	for _, n := range viewSizes {
+		b.Run(fmt.Sprintf("n=%d", n), viewBench(n, false))
+		b.Run(fmt.Sprintf("n=%d/middle", n), viewBench(n, true))
 	}
 }
 

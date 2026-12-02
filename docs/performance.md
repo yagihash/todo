@@ -29,6 +29,27 @@ the timed part. Files are in `b.TempDir()`.
   the first task (`n=…`) and with the cursor in the middle of the list
   (`n=…/middle`, reached with `G` and `ctrl+u`).
 
+## Checking for a regression
+
+```sh
+TODO_BENCH_CHECK=1 go test -run TestBenchBaseline -v ./internal/...
+```
+
+`TestBenchBaseline` (in `internal/todo` and `internal/tui`) runs each
+benchmark with `testing.Benchmark` and compares ns/op with the baseline in
+`internal/todo/testdata/bench-baseline.json` and
+`internal/tui/testdata/bench-baseline.json`. A result more than 2x the
+baseline, or one missing from the baseline, is logged as one line
+(`benchmark regression: ...`). The test never fails because of timing, and it
+is skipped unless `TODO_BENCH_CHECK=1`, so normal `go test` runs do not run
+it. The baseline is from the machine below, so run the check on a similar
+machine. The comparison itself (`benchRegressions`) has a unit test that
+always runs.
+
+To update the baseline, run the benchmarks (see "How to run"), copy the new
+ns/op into the two JSON files (keys look like `Load/n=1000` and
+`View/n=1000/middle`) and update the Results table.
+
 ## Machine
 
 - OS: macOS (Darwin 25.6.0), arm64
