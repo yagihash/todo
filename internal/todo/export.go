@@ -126,7 +126,7 @@ func exportTodoTxt(w io.Writer, tasks []Task) error {
 		case PriorityLow:
 			bw.WriteString("(C) ")
 		}
-		bw.WriteString(t.Text)
+		bw.WriteString(Safe(t.Text))
 		for _, tag := range t.Tags {
 			fmt.Fprintf(bw, " +%s", tag)
 		}

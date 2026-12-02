@@ -42,6 +42,7 @@ func exportList(t *testing.T) *List {
 	if err := l.Done(5); err != nil {
 		t.Fatal(err)
 	}
+	add("buy\nx (A) milk")
 	return l
 }
 
@@ -97,6 +98,15 @@ func TestExport(t *testing.T) {
     "priority": "normal",
     "note": "",
     "due": ""
+  },
+  {
+    "id": 6,
+    "text": "buy\nx (A) milk",
+    "done": false,
+    "tags": [],
+    "priority": "normal",
+    "note": "",
+    "due": ""
   }
 ]
 `,
@@ -105,17 +115,20 @@ func TestExport(t *testing.T) {
 			"2,buy milk,false,home shop,high,,\n" +
 			"3,\"call, \"\"Bob\"\"\",false,,low,2026-12-24,\"line one\nline two\"\n" +
 			"4,日本語のタスク,false,work,normal,,\n" +
-			"5,finished,true,,normal,,\n",
+			"5,finished,true,,normal,,\n" +
+			"6,\"buy\nx (A) milk\",false,,normal,,\n",
 		"md": "- [ ] plain\n" +
 			"- [ ] buy milk #home #shop\n" +
 			"- [ ] call, \"Bob\" (due 2026-12-24)\n" +
 			"- [ ] 日本語のタスク #work\n" +
-			"- [x] finished\n",
+			"- [x] finished\n" +
+			"- [ ] buy\uFFFDx (A) milk\n",
 		"todotxt": "plain\n" +
 			"(A) buy milk +home +shop\n" +
 			"(C) call, \"Bob\" due:2026-12-24\n" +
 			"日本語のタスク +work\n" +
-			"x finished\n",
+			"x finished\n" +
+			"buy\uFFFDx (A) milk\n",
 	}
 	l := exportList(t)
 	for _, f := range ExportFormats {
