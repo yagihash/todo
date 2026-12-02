@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yagihash/todo/internal/todo"
 	"github.com/yagihash/todo/internal/tui"
@@ -813,14 +813,32 @@ func due(args []string, stdout, stderr io.Writer, path string) int {
 // An argument other than --json is a usage error (exit 2).
 func stats(args []string, stdout, stderr io.Writer, path string) int {
 	asJSON := false
-	for _, a := range args {
+	width := statsDefaultWidth()
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if a == "--json" {
 			asJSON = true
 			continue
 		}
-		msg := fmt.Sprintf("stats: unexpected argument %q", a)
-		if len(a) > 1 && strings.HasPrefix(a, "-") {
+		var msg string
+		if v, ok := strings.CutPrefix(a, "--width="); ok || a == "--width" {
+			if !ok {
+				if i+1 < len(args) {
+					i++
+					v = args[i]
+				} else {
+					v = ""
+				}
+			}
+			if n, err := strconv.Atoi(v); err == nil && n >= statsMinWidth {
+				width = n
+				continue
+			}
+			msg = fmt.Sprintf("stats: --width needs an integer of at least %d, got %q", statsMinWidth, v)
+		} else if len(a) > 1 && strings.HasPrefix(a, "-") {
 			msg = fmt.Sprintf("stats: unknown flag %q", a)
+		} else {
+			msg = fmt.Sprintf("stats: unexpected argument %q", a)
 		}
 		fmt.Fprintln(stderr, "todo:", todo.Safe(msg))
 		fmt.Fprint(stderr, usage)
@@ -863,12 +881,32 @@ func stats(args []string, stdout, stderr io.Writer, path string) int {
 	}
 	lw, nw := 0, 0
 	for _, r := range rows {
-		lw = max(lw, utf8.RuneCountInString(r.label))
+		lw = max(lw, ansi.StringWidth(r.label))
 		nw = max(nw, len(strconv.Itoa(r.n)))
 	}
+	// The longest bar (count == total) fills what is left of the width after
+	// the label, two spaces, the count and one space. A label so long that
+	// nothing is left gets no bars.
+	barMax := max(width-lw-2-nw-1, 0)
 	for _, r := range rows {
-		pad := strings.Repeat(" ", lw-utf8.RuneCountInString(r.label))
-		fmt.Fprintf(stdout, "%s%s  %*d\n", r.label, pad, nw, r.n)
+		pad := strings.Repeat(" ", lw-ansi.StringWidth(r.label))
+		line := fmt.Sprintf("%s%s  %*d", r.label, pad, nw, r.n)
+		if r.label != "total" && r.n > 0 && s.Total > 0 && barMax > 0 {
+			line += " " + strings.Repeat("█", max(r.n*barMax/s.Total, 1))
+		}
+		fmt.Fprintln(stdout, line)
 	}
 	return 0
+}
+
+const statsMinWidth = 20
+
+// statsDefaultWidth is the width of the stats bars without --width: COLUMNS
+// when it is a valid integer of at least statsMinWidth, else 80. The standard
+// library cannot ask the terminal for its size portably.
+func statsDefaultWidth() int {
+	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n >= statsMinWidth {
+		return n
+	}
+	return 80
 }

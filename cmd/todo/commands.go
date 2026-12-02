@@ -77,12 +77,13 @@ var commands = []command{
 	},
 	{
 		name:     "stats",
-		synopsis: "stats [--json]",
+		synopsis: "stats [--json] [--width N]",
 		desc: []string{
 			"count the tasks: total, done, open, overdue and per tag;",
-			"--json prints one JSON object instead of a table",
+			"--json prints one JSON object instead of a table;",
+			"--width N (at least 20) sizes the bars, default COLUMNS or 80",
 		},
-		flags: []string{"--json"},
+		flags: []string{"--json", "--width"},
 	},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "completion", synopsis: "completion SHELL", desc: []string{"print the completion script of bash, zsh or fish"}, args: shells},
