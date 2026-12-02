@@ -45,6 +45,7 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
 - `todo tui` opens a terminal UI to browse, add, edit and remove tasks.
 - `todo help` prints the usage on standard output and exits with 0; `todo help COMMAND` prints the synopsis, the description and the flags of one command. An unknown command or more than one argument prints one line on standard error and exits with 2.
 - `todo version` prints `todo VERSION` on one line and exits with 0; any argument prints one line on standard error and exits with 2. The version is, in this order: the value set at build time, the module version when installed with `go install github.com/yagihash/todo/cmd/todo@vX`, or `dev`. Packagers set it with `go build -ldflags "-X main.version=v1.2.3" -o todo ./cmd/todo`.
+- `todo man` prints a man page in roff, built from the same command table as the usage; any argument prints one line on standard error and exits with 2 (see [Man page](#man-page)).
 - `todo completion SHELL` prints the completion script of `bash`, `zsh` or `fish` (see [Completion](#completion)).
 
 ```console
@@ -176,6 +177,18 @@ accepted or shown.
 
 Every change is saved at once, so quitting needs no extra step. `todo tui`
 takes no arguments and exits with 0 when you quit.
+
+## Man page
+
+`todo man` prints a man page (roff, man(7) macros) on standard output. It is
+built from the same table of commands as the usage and the help. Read it with:
+
+```sh
+todo man | man -l -            # Linux
+todo man > todo.1; man ./todo.1
+```
+
+It is not installed anywhere.
 
 ## Where the list is kept
 

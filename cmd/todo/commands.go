@@ -98,6 +98,7 @@ var commands = []command{
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "help", synopsis: "help [COMMAND]", desc: []string{"show the usage, or the help of one command"}, cmdArg: true},
 	{name: "version", synopsis: "version", desc: []string{"print the version of todo"}},
+	{name: "man", synopsis: "man", desc: []string{"print the man page in roff (todo man | man -l -)"}},
 	{name: "completion", synopsis: "completion SHELL", desc: []string{"print the completion script of bash, zsh or fish"}, args: shells},
 	{
 		name:     "__ids",
