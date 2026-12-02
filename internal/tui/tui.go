@@ -152,8 +152,20 @@ const lockedMessage = "the file is in use by another process"
 // with ID focus, or on the same task as before when focus is 0. When that task
 // is gone, the cursor goes to the nearest line. If the lock cannot be had, or
 // fn refuses an empty text, the screen is left as it is. If the file cannot
-// be read again, the list on the screen is kept.
-func (m *Model) apply(focus int, fn func(*todo.List) error) error {
+// be read again, the list on the screen is kept. On any error the message line
+// is set (id is the task named when it is gone); the caller decides what else
+// stays on the screen.
+func (m *Model) apply(id, focus int, fn func(*todo.List) error) (err error) {
+	defer func() {
+		if err != nil {
+			m.message = failMessage(id, err)
+		}
+	}()
+	return m.save(focus, fn)
+}
+
+// save does the work of apply, except for the message.
+func (m *Model) save(focus int, fn func(*todo.List) error) error {
 	tasks := m.list.Tasks()
 	idx := min(m.cursor, len(tasks)-1)
 	if focus == 0 && idx >= 0 {
@@ -208,12 +220,11 @@ func failMessage(id int, err error) string {
 // the confirmation stays.
 func (m *Model) remove() {
 	id := m.removeID
-	err := m.apply(0, func(l *todo.List) error {
+	err := m.apply(id, 0, func(l *todo.List) error {
 		_, err := l.Remove(id)
 		return err
 	})
 	if err != nil {
-		m.message = failMessage(id, err)
 		if errors.Is(err, todo.ErrNotFound) {
 			m.removing = false
 		}
@@ -250,13 +261,13 @@ func (m *Model) confirm() {
 	text, id := string(m.input), m.editID
 	var err error
 	if m.editing {
-		err = m.apply(id, func(l *todo.List) error {
+		err = m.apply(id, id, func(l *todo.List) error {
 			_, err := l.Edit(id, text)
 			return err
 		})
 	} else {
 		var added todo.Task
-		err = m.apply(0, func(l *todo.List) (err error) {
+		err = m.apply(id, 0, func(l *todo.List) (err error) {
 			added, err = l.Add(text)
 			return err
 		})
@@ -264,11 +275,8 @@ func (m *Model) confirm() {
 			m.cursor = m.indexOf(added.ID)
 		}
 	}
-	if err != nil {
-		m.message = failMessage(id, err)
-		if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) {
-			return
-		}
+	if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) {
+		return
 	}
 	m.inputOn, m.editing = false, false
 	m.input = nil
@@ -289,13 +297,10 @@ func (m *Model) indexOf(id int) int {
 // state is the one the screen shows, flipped, whatever the file has now.
 func (m *Model) toggle() {
 	t := m.list.Tasks()[m.cursor]
-	err := m.apply(0, func(l *todo.List) error {
+	_ = m.apply(t.ID, 0, func(l *todo.List) error {
 		_, err := l.SetDone(t.ID, !t.Done)
 		return err
 	})
-	if err != nil {
-		m.message = failMessage(t.ID, err)
-	}
 }
 
 // saveFailedMessage builds the message for a failed save; lerr is the error
@@ -312,7 +317,7 @@ func saveFailedMessage(err, lerr error) string {
 // other processes are kept; the cursor goes with the task.
 func (m *Model) moveTask(delta int) {
 	id := m.list.Tasks()[m.cursor].ID
-	err := m.apply(id, func(l *todo.List) error {
+	_ = m.apply(id, id, func(l *todo.List) error {
 		for i, t := range l.Tasks() {
 			if t.ID == id {
 				place := min(max(i+1+delta, 1), len(l.Tasks()))
@@ -322,9 +327,6 @@ func (m *Model) moveTask(delta int) {
 		}
 		return fmt.Errorf("task %d: %w", id, todo.ErrNotFound)
 	})
-	if err != nil {
-		m.message = failMessage(id, err)
-	}
 }
 
 // View implements tea.Model.
