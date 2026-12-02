@@ -56,6 +56,11 @@ type fileData struct {
 // plain JSON array of tasks, for which new tasks get IDs after the largest one
 // in the file; Save upgrades it to the current format.
 //
+// The object may also hold an optional "archived" array of tasks (and a
+// "trash"). Archived task IDs follow the same rules as the others: positive,
+// unique across tasks, archived and trash, and below next_id. A file without
+// the array has an empty archive.
+//
 // The tasks are kept in the order of the file; the IDs need not increase. A
 // file that is neither of the two, whose task IDs are not positive and unique,
 // or whose next_id is not valid is an error (wrapping ErrInvalidFile) that
