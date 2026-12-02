@@ -1617,3 +1617,175 @@ func TestPriorityChangedElsewhereShowsAfterReload(t *testing.T) {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 }
+
+func shown(m Model) []string {
+	var out []string
+	for _, t := range m.tasks() {
+		out = append(out, t.Text)
+	}
+	return out
+}
+
+func TestSearchOpenTypeNarrow(t *testing.T) {
+	m, _ := newModel(t, "buy milk", "牛乳を買う", "walk dog", "買い物 list")
+	m, _ = press(t, m, ch('/'))
+	if m.mode.kind != modeSearch || !strings.Contains(m.View().Content, "search> ") {
+		t.Fatalf("search not open:\n%s", m.View().Content)
+	}
+	m = typeText(t, m, "買")
+	if got := shown(m); !slices.Equal(got, []string{"牛乳を買う", "買い物 list"}) {
+		t.Fatalf("shown = %q", got)
+	}
+	m = typeText(t, m, "い")
+	if got := shown(m); !slices.Equal(got, []string{"買い物 list"}) {
+		t.Fatalf("shown = %q", got)
+	}
+	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace}, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if len(shown(m)) != 4 {
+		t.Fatalf("shown = %q", shown(m))
+	}
+}
+
+func TestSearchEnterKeepsFilter(t *testing.T) {
+	m, _ := newModel(t, "buy milk", "walk dog", "Milk shake")
+	m, _ = press(t, m, ch('/'))
+	m = typeText(t, m, "MILK")
+	m, _ = press(t, m, enter)
+	if m.mode.kind != modeList || !slices.Equal(shown(m), []string{"buy milk", "Milk shake"}) {
+		t.Fatalf("mode %d shown %q", m.mode.kind, shown(m))
+	}
+	view := m.View().Content
+	if !strings.Contains(view, "filter: MILK") || strings.Contains(view, "walk dog") {
+		t.Fatalf("view:\n%s", view)
+	}
+	m, _ = press(t, m, ch('j'))
+	if m.cursor != 1 {
+		t.Fatalf("cursor = %d", m.cursor)
+	}
+	m, _ = press(t, m, ch('j'))
+	if m.cursor != 1 {
+		t.Fatalf("cursor passed the filtered list: %d", m.cursor)
+	}
+}
+
+func TestSearchEscClears(t *testing.T) {
+	m, _ := newModel(t, "a1", "b2", "a3")
+	m, _ = press(t, m, ch('/'))
+	m = typeText(t, m, "a")
+	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.mode.kind != modeList || len(shown(m)) != 3 || m.filter != "" {
+		t.Fatalf("esc while typing: mode %d shown %q", m.mode.kind, shown(m))
+	}
+	m, _ = press(t, m, ch('/'))
+	m = typeText(t, m, "b")
+	m, _ = press(t, m, enter)
+	if len(shown(m)) != 1 {
+		t.Fatalf("shown = %q", shown(m))
+	}
+	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if len(shown(m)) != 3 || m.cursor != 1 {
+		t.Fatalf("esc in list: shown %q cursor %d (want the cursor kept on b2)", shown(m), m.cursor)
+	}
+}
+
+func TestSearchNoMatch(t *testing.T) {
+	m, _ := newModel(t, "a", "b")
+	m, _ = press(t, m, down, ch('/'))
+	m = typeText(t, m, "zzz")
+	if m.cursor != 0 || len(shown(m)) != 0 {
+		t.Fatalf("cursor %d shown %q", m.cursor, shown(m))
+	}
+	view := m.View().Content
+	if !strings.Contains(view, noMatch) {
+		t.Fatalf("view:\n%s", view)
+	}
+	m, _ = press(t, m, enter, space, ch('e'), ch('d'), ch('j'))
+	if m.mode.kind != modeList || m.cursor != 0 {
+		t.Fatalf("mode %d cursor %d", m.mode.kind, m.cursor)
+	}
+}
+
+func TestSearchActsOnFilteredTask(t *testing.T) {
+	m, path := newModel(t, "alpha", "beta", "gamma", "bet two")
+	m, _ = press(t, m, ch('/'))
+	m = typeText(t, m, "bet")
+	m, _ = press(t, m, enter, down, space) // "bet two"
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Tasks(); got[0].Done || got[1].Done || got[2].Done || !got[3].Done {
+		t.Fatalf("tasks = %+v", got)
+	}
+	m, _ = press(t, m, ch('e'))
+	if string(m.mode.input) != "bet two" {
+		t.Fatalf("edit input = %q", string(m.mode.input))
+	}
+	m = typeText(t, m, "!")
+	m, _ = press(t, m, enter)
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"alpha", "beta", "gamma", "bet two!"}) {
+		t.Fatalf("texts = %q", got)
+	}
+	m, _ = press(t, m, ch('d'))
+	if !strings.Contains(m.message, "bet two!") {
+		t.Fatalf("message = %q", m.message)
+	}
+	m, _ = press(t, m, ch('y'))
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"alpha", "beta", "gamma"}) {
+		t.Fatalf("texts = %q", got)
+	}
+	if !slices.Equal(shown(m), []string{"beta"}) || m.cursor != 0 {
+		t.Fatalf("shown %q cursor %d", shown(m), m.cursor)
+	}
+}
+
+func TestSearchMoveDisabled(t *testing.T) {
+	m, path := newModel(t, "a1", "b", "a2")
+	m, _ = press(t, m, ch('/'))
+	m = typeText(t, m, "a")
+	m, _ = press(t, m, enter, down, ch('K'))
+	if m.message != moveOffMessage {
+		t.Fatalf("message = %q", m.message)
+	}
+	m, _ = press(t, m, ch('J'))
+	if m.message != moveOffMessage {
+		t.Fatalf("message = %q", m.message)
+	}
+	if got := loadTexts(t, path); !slices.Equal(got, []string{"a1", "b", "a2"}) {
+		t.Fatalf("texts = %q", got)
+	}
+}
+
+func TestSearchInputDropsControls(t *testing.T) {
+	m, _ := newModel(t, "abc")
+	m, _ = press(t, m, ch('/'))
+	next, _ := m.Update(tea.PasteMsg{Content: "a\x1b\u202eb"})
+	m = next.(Model)
+	m, _ = press(t, m, tea.KeyPressMsg{Code: 'z', Text: "z\x1b"})
+	if string(m.mode.input) != "abz" {
+		t.Fatalf("input = %q", string(m.mode.input))
+	}
+	checkNoControls(t, m.View().Content)
+}
+
+func TestSearchFitsWidth(t *testing.T) {
+	m, _ := newModel(t, "日本語のタスクです", "牛乳を買う")
+	for _, w := range []int{1, 2, 3, 5, 9, 15, 40} {
+		next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 10})
+		mm := next.(Model)
+		mm, _ = press(t, mm, ch('/'))
+		mm = typeText(t, mm, "日本語のタスク")
+		check := func() {
+			for _, line := range strings.Split(mm.View().Content, "\n") {
+				if got := ansi.StringWidth(line); got > w {
+					t.Fatalf("width %d: line %q is %d wide", w, line, got)
+				}
+			}
+		}
+		check()
+		mm, _ = press(t, mm, enter)
+		check()
+		mm = typeText(t, mm, "x")
+		_ = mm
+	}
+}

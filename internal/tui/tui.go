@@ -13,12 +13,16 @@ import (
 )
 
 const (
-	help       = "j/k or up/down: move  K/J: move task  space: toggle  enter: note  a: add  e: edit  d: remove  q: quit"
-	addHelp    = "enter: add  esc: cancel"
-	editHelp   = "enter: save  esc: cancel"
-	removeHelp = "y: remove  any other key: cancel"
-	addPrompt  = "add> "
-	editPrompt = "edit> "
+	help           = "j/k or up/down: move  K/J: move task  space: toggle  enter: note  a: add  e: edit  d: remove  /: search  q: quit"
+	searchHelp     = "enter: keep filter  esc: clear filter"
+	searchPrompt   = "search> "
+	noMatch        = "No task matches."
+	moveOffMessage = "moving tasks is off while a filter is on; esc clears it"
+	addHelp        = "enter: add  esc: cancel"
+	editHelp       = "enter: save  esc: cancel"
+	removeHelp     = "y: remove  any other key: cancel"
+	addPrompt      = "add> "
+	editPrompt     = "edit> "
 )
 
 // Model is the state of the TUI. It implements tea.Model.
@@ -30,8 +34,9 @@ type Model struct {
 	mode    mode
 	width   int // size of the terminal; 0 until the first tea.WindowSizeMsg
 	height  int
-	top     int // index of the first task shown, when the list is scrolled
-	noteID  int // the task whose note is shown below its row; 0 when none
+	top     int    // index of the first task shown, when the list is scrolled
+	noteID  int    // the task whose note is shown below its row; 0 when none
+	filter  string // the words kept by enter in the search line; "" when no filter is on
 }
 
 // modeKind says what the keys do.
@@ -42,6 +47,7 @@ const (
 	modeAdd                           // keys go to the input line, which adds a task
 	modeEdit                          // keys go to the input line, which edits a task
 	modeConfirmRemove                 // the next key answers "remove ...?"
+	modeSearch                        // keys go to the search line, which narrows the list as it is typed
 )
 
 // mode is what the TUI is doing, with the data that belongs to it. The zero
@@ -49,12 +55,49 @@ const (
 type mode struct {
 	kind  modeKind
 	id    int    // the task being edited (modeEdit) or asked to be removed (modeConfirmRemove)
-	input []rune // the text typed so far (modeAdd and modeEdit)
+	input []rune // the text typed so far (modeAdd, modeEdit and modeSearch)
 }
 
 // typing reports whether keys go to the input line.
 func (m Model) typing() bool {
-	return m.mode.kind == modeAdd || m.mode.kind == modeEdit
+	return m.mode.kind == modeAdd || m.mode.kind == modeEdit || m.mode.kind == modeSearch
+}
+
+// words returns the words of the filter that is on: the ones being typed in
+// the search line, or the ones kept by enter. It is empty when no filter is on.
+func (m Model) words() []string {
+	if m.mode.kind == modeSearch {
+		return strings.Fields(string(m.mode.input))
+	}
+	return strings.Fields(m.filter)
+}
+
+// tasks returns the tasks shown: all of them, or the ones that match the
+// filter. The cursor is an index into this slice.
+func (m Model) tasks() []todo.Task {
+	if w := m.words(); len(w) > 0 {
+		return m.list.Find(w...)
+	}
+	return m.list.Tasks()
+}
+
+// cursorID returns the ID of the task under the cursor, or 0 when none is shown.
+func (m Model) cursorID() int {
+	if t := m.tasks(); m.cursor >= 0 && m.cursor < len(t) {
+		return t[m.cursor].ID
+	}
+	return 0
+}
+
+// focus puts the cursor on the shown task with the ID, or on 0 when it is not shown.
+func (m *Model) focus(id int) {
+	m.cursor = 0
+	for i, t := range m.tasks() {
+		if t.ID == id {
+			m.cursor = i
+			return
+		}
+	}
 }
 
 var _ tea.Model = Model{}
@@ -84,7 +127,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if paste, ok := msg.(tea.PasteMsg); ok {
 		if m.typing() {
 			m.message = ""
+			id := m.cursorID()
 			m.mode.input = append(m.mode.input, dropControls(paste.Content)...)
+			if m.mode.kind == modeSearch {
+				m.focus(id)
+			}
 		}
 		return m, nil
 	}
@@ -96,6 +143,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m.mode.kind {
 	case modeAdd, modeEdit:
 		return m.updateInput(key)
+	case modeSearch:
+		return m.updateSearch(key)
 	case modeConfirmRemove:
 		return m.updateRemove(key)
 	}
@@ -104,7 +153,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // updateList handles a key in modeList.
 func (m Model) updateList(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	n := len(m.list.Tasks())
+	tasks := m.tasks()
+	n := len(tasks)
+	filtered := len(m.words()) > 0
 	switch key.Keystroke() {
 	case "q", "ctrl+c":
 		return m, tea.Quit
@@ -116,13 +167,23 @@ func (m Model) updateList(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.cursor > 0 {
 			m.cursor--
 		}
-	case "K", "shift+k":
-		if m.cursor > 0 {
-			m.moveTask(-1)
-		}
-	case "J", "shift+j":
-		if m.cursor < n-1 {
+	case "K", "shift+k", "J", "shift+j":
+		if filtered {
+			m.message = moveOffMessage
+		} else if key.Keystroke() == "K" || key.Keystroke() == "shift+k" {
+			if m.cursor > 0 {
+				m.moveTask(-1)
+			}
+		} else if m.cursor < n-1 {
 			m.moveTask(1)
+		}
+	case "/":
+		m.mode = mode{kind: modeSearch, input: []rune(m.filter)}
+	case "esc":
+		if filtered {
+			id := m.cursorID()
+			m.filter = ""
+			m.focus(id)
 		}
 	case "space":
 		if n > 0 {
@@ -136,13 +197,13 @@ func (m Model) updateList(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.mode = mode{kind: modeAdd}
 	case "d":
 		if n > 0 {
-			t := m.list.Tasks()[m.cursor]
+			t := tasks[m.cursor]
 			m.mode = mode{kind: modeConfirmRemove, id: t.ID}
 			m.message = fmt.Sprintf("remove %d %q? y to confirm", t.ID, todo.Safe(t.Text))
 		}
 	case "e":
 		if n > 0 {
-			t := m.list.Tasks()[m.cursor]
+			t := tasks[m.cursor]
 			m.mode = mode{kind: modeEdit, id: t.ID, input: dropControls(t.Text)}
 			if len(m.mode.input) != len([]rune(t.Text)) {
 				m.message = droppedMessage
@@ -193,7 +254,7 @@ func (m *Model) apply(id, focus int, fn func(*todo.List) error) (err error) {
 
 // save does the work of apply, except for the message.
 func (m *Model) save(focus int, fn func(*todo.List) error) error {
-	tasks := m.list.Tasks()
+	tasks := m.tasks()
 	idx := min(m.cursor, len(tasks)-1)
 	if focus == 0 && idx >= 0 {
 		focus = tasks[idx].ID
@@ -209,7 +270,7 @@ func (m *Model) save(focus int, fn func(*todo.List) error) error {
 	if err != nil && !errors.Is(err, todo.ErrNotFound) {
 		err = &saveError{err: err, reloadErr: lerr}
 	}
-	tasks = m.list.Tasks()
+	tasks = m.tasks()
 	for i, t := range tasks {
 		if t.ID == focus {
 			m.cursor = i
@@ -282,6 +343,34 @@ func (m Model) updateInput(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// updateSearch handles a key in the search line. The list is narrowed as the
+// text changes; the cursor stays on its task when that is still shown.
+func (m Model) updateSearch(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	id := m.cursorID()
+	switch key.Keystroke() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc":
+		m.mode = mode{}
+		m.filter = ""
+	case "enter":
+		if len(m.words()) > 0 {
+			m.filter = string(m.mode.input)
+		} else {
+			m.filter = ""
+		}
+		m.mode = mode{}
+	case "backspace":
+		if len(m.mode.input) > 0 {
+			m.mode.input = m.mode.input[:len(m.mode.input)-1]
+		}
+	default:
+		m.mode.input = append(m.mode.input, dropControls(key.Text)...)
+	}
+	m.focus(id)
+	return m, nil
+}
+
 // confirm adds the typed text as a task, or changes the task being edited,
 // and saves. An empty text is refused and the input mode stays on, as it does
 // when the lock cannot be had. If the task being edited is gone, or saving
@@ -302,6 +391,9 @@ func (m *Model) confirm() {
 		})
 		if err == nil {
 			m.cursor = m.indexOf(added.ID)
+			if len(m.words()) > 0 && !todo.Matches(added, m.words()...) {
+				m.message = fmt.Sprintf("added task %d; it does not match the filter", added.ID)
+			}
 		}
 	}
 	if errors.Is(err, todo.ErrLocked) || errors.Is(err, todo.ErrEmptyText) {
@@ -312,7 +404,7 @@ func (m *Model) confirm() {
 
 // indexOf returns the index of the task with the ID, or the last index.
 func (m *Model) indexOf(id int) int {
-	tasks := m.list.Tasks()
+	tasks := m.tasks()
 	for i, t := range tasks {
 		if t.ID == id {
 			return i
@@ -324,7 +416,7 @@ func (m *Model) indexOf(id int) int {
 // toggle flips the done state of the task under the cursor and saves. The
 // state is the one the screen shows, flipped, whatever the file has now.
 func (m *Model) toggle() {
-	t := m.list.Tasks()[m.cursor]
+	t := m.tasks()[m.cursor]
 	_ = m.apply(t.ID, 0, func(l *todo.List) error {
 		_, err := l.SetDone(t.ID, !t.Done)
 		return err
@@ -344,7 +436,7 @@ func saveFailedMessage(err, lerr error) string {
 // and saves. The place is taken from the list in the file, so that changes of
 // other processes are kept; the cursor goes with the task.
 func (m *Model) moveTask(delta int) {
-	id := m.list.Tasks()[m.cursor].ID
+	id := m.tasks()[m.cursor].ID
 	_ = m.apply(id, id, func(l *todo.List) error {
 		for i, t := range l.Tasks() {
 			if t.ID == id {
@@ -365,7 +457,7 @@ func (m Model) View() tea.View {
 // fixedLines is the number of lines that are always there below the tasks:
 // the input line when it is on, the message line and the help line.
 func (m Model) fixedLines() int {
-	if m.typing() {
+	if m.typing() || len(m.words()) > 0 {
 		return 3
 	}
 	return 2
@@ -412,7 +504,7 @@ func (m *Model) closeStaleNote() {
 // toggleNote shows the note of the task under the cursor, or hides it when
 // it is shown. A task without a note is told on the message line.
 func (m *Model) toggleNote() {
-	t := m.list.Tasks()[m.cursor]
+	t := m.tasks()[m.cursor]
 	switch {
 	case m.noteID == t.ID:
 		m.noteID = 0
@@ -429,7 +521,7 @@ func (m *Model) toggleNote() {
 // window has no markers. The first task is always in the window (when there is
 // a line at all); its note is cut if it does not fit.
 func (m Model) window(top, rows int) int {
-	tasks := m.list.Tasks()
+	tasks := m.tasks()
 	fill := func(budget int) int {
 		end, used := top, 0
 		for end < len(tasks) {
@@ -462,7 +554,7 @@ func (m Model) window(top, rows int) int {
 // scroll moves the window of tasks as little as needed, so that the cursor
 // is in it and no line is left empty while tasks are hidden above.
 func (m *Model) scroll() {
-	n, rows := len(m.list.Tasks()), m.rows()
+	n, rows := len(m.tasks()), m.rows()
 	if rows < 0 || n == 0 {
 		m.top = 0
 		return
@@ -493,7 +585,7 @@ func (m Model) fit(line string) string {
 func (m Model) render() string {
 	m.scroll()
 	var lines []string
-	tasks := m.list.Tasks()
+	tasks := m.tasks()
 	rows := m.rows()
 	start, end := 0, len(tasks)
 	if rows >= 0 {
@@ -502,7 +594,11 @@ func (m Model) render() string {
 	}
 	if rows < 0 || rows > 0 {
 		if len(tasks) == 0 {
-			lines = append(lines, m.fit("No tasks."))
+			if len(m.words()) > 0 {
+				lines = append(lines, m.fit(noMatch))
+			} else {
+				lines = append(lines, m.fit("No tasks."))
+			}
 		}
 		if start > 0 && rows >= 3 {
 			lines = append(lines, m.fit(fmt.Sprintf("↑ %d more", start)))
@@ -535,12 +631,18 @@ func (m Model) render() string {
 		}
 	}
 	pr, hp := addPrompt, addHelp
-	if m.mode.kind == modeEdit {
+	switch m.mode.kind {
+	case modeEdit:
 		pr, hp = editPrompt, editHelp
+	case modeSearch:
+		pr, hp = searchPrompt, searchHelp
 	}
 	var tail []string
 	if m.typing() {
 		tail = append(tail, m.fit(pr+todo.Safe(string(m.mode.input))))
+	}
+	if w := m.words(); len(w) > 0 && !m.typing() {
+		tail = append(tail, m.fit(fmt.Sprintf("filter: %s (%d of %d tasks)  esc: clear", todo.Safe(strings.Join(w, " ")), len(tasks), len(m.list.Tasks()))))
 	}
 	tail = append(tail, m.fit(todo.Safe(m.message)))
 	if m.typing() {
