@@ -13,7 +13,7 @@ Or run it directly: `go run ./cmd/todo list`.
 
 ## Commands
 
-- `todo add TEXT...` adds a task and prints it.
+- `todo add TEXT...` adds a task and prints it. The text (after leading and trailing white space is trimmed) is at most 200 characters, counted as Unicode code points, not bytes or terminal cells; a longer text prints `todo: text is N characters, at most 200: text too long`, exits with 1 and leaves the file unchanged. `todo edit` has the same limit. Tasks already longer in an existing file still load and show; only a new text for them must fit. Notes and tags have their own limits.
 - `todo list` prints all tasks in the order of the list (ID order unless tasks were moved), then a summary line such as `3 tasks, 1 done` (nothing at all when there are no tasks). The IDs are right-aligned to the width of the largest ID printed.
   `todo list --open` prints only the tasks that are not done and `todo list --done` only the done ones, in the same order and without the summary line; nothing is printed when none match. The two flags cannot be combined.
   `todo list --no-summary` leaves out the summary line, so that a script can read one task per line (`todo list --no-summary | wc -l` counts the tasks); it can be combined with `--open` or `--done`, which never print it.
@@ -163,7 +163,7 @@ The bottom line shows the keys of the current mode, and in the list ends with `?
 Each row has a one-cell column for the priority between the done box and the text: `!` for high, `.` for low and a space for normal. The TUI only shows it; it does not change or sort by priority.
 
 In the input line of `a` and `e`, backspace deletes the last character, enter
-confirms and esc cancels. An empty text is refused. Control characters are not
+confirms and esc cancels. An empty text, or one over 200 characters, is refused: the message line says why and the input stays open so the text can be shortened. Control characters are not
 accepted or shown.
 
 Every change is saved at once, so quitting needs no extra step. `todo tui`

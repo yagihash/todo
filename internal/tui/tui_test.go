@@ -1881,3 +1881,21 @@ func TestKeysOverlayNarrow(t *testing.T) {
 		}
 	}
 }
+
+func TestInputTooLong(t *testing.T) {
+	m, path := newModel(t, "a")
+	m, _ = press(t, m, ch('a'))
+	for range todo.MaxTextLen + 1 {
+		m, _ = press(t, m, ch('x'))
+	}
+	m, _ = press(t, m, enter)
+	if !m.typing() || len([]rune(string(m.mode.input))) != todo.MaxTextLen+1 {
+		t.Fatalf("typing = %v, input length %d", m.typing(), len(m.mode.input))
+	}
+	if !strings.Contains(m.message, "text too long") {
+		t.Fatalf("message = %q", m.message)
+	}
+	if got := loadTexts(t, path); !slices.Equal(got, texts(m)) || len(got) != 1 {
+		t.Fatalf("file changed: %q", got)
+	}
+}
