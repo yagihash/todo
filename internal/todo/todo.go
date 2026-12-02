@@ -217,6 +217,16 @@ func normalizeTags(tags []string) ([]string, error) {
 	return slices.Compact(out), nil
 }
 
+// NormalizeTag strips one leading "#" from tag and checks it. An invalid tag is
+// an error wrapping ErrInvalidTag.
+func NormalizeTag(tag string) (string, error) {
+	stripped := strings.TrimPrefix(tag, "#")
+	if err := checkTag(stripped, tag); err != nil {
+		return "", err
+	}
+	return stripped, nil
+}
+
 // Tag adds tags to the task with the given ID and returns the task. A tag is 1
 // to 32 characters of a-z, 0-9 and "-", not starting or ending with "-"; one
 // leading "#" is stripped. An invalid tag is an error wrapping ErrInvalidTag;

@@ -17,6 +17,7 @@ Or run it directly: `go run ./cmd/todo list`.
 - `todo list` prints all tasks in the order of the list (ID order unless tasks were moved), then a summary line such as `3 tasks, 1 done` (nothing at all when there are no tasks). The IDs are right-aligned to the width of the largest ID printed.
   `todo list --open` prints only the tasks that are not done and `todo list --done` only the done ones, in the same order and without the summary line; nothing is printed when none match. The two flags cannot be combined.
   `todo list --no-summary` leaves out the summary line, so that a script can read one task per line (`todo list --no-summary | wc -l` counts the tasks); it can be combined with `--open` or `--done`, which never print it.
+  `todo list` prints the tags of a task after its text as ` #a #b` (sorted). `todo list --tag TAG` (or `--tag=TAG`) shows only the tasks that have the tag; give `--tag` several times to require every tag. A leading `#` is accepted; an invalid tag or a missing value exits with 2. It combines with `--open`, `--done` and `--no-summary`; the summary line counts only the tasks shown, and `--open`/`--done` still print no summary.
 - `todo done ID` marks a task as done and prints it.
 - `todo remove ID` removes a task and prints it.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
@@ -42,6 +43,9 @@ $ todo edit 2 "walk the dog"
 2  [ ] walk the dog
 $ todo tag 2 home #pets
 2  [ ] walk the dog
+$ todo list --tag pets
+2  [ ] walk the dog #home #pets
+1 task, 0 done
 $ todo untag 2 home
 2  [ ] walk the dog
 $ todo remove 1

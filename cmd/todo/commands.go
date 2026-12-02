@@ -25,12 +25,13 @@ var commands = []command{
 	{name: "add", synopsis: "add TEXT...", desc: []string{"add a task"}},
 	{
 		name:     "list",
-		synopsis: "list [--open|--done] [--no-summary]",
+		synopsis: "list [--open|--done] [--tag TAG]... [--no-summary]",
 		desc: []string{
 			"list all tasks, only the open ones or only the done ones;",
+			"--tag TAG shows only tasks with the tag (repeat it to require all);",
 			"--no-summary leaves out the summary line",
 		},
-		flags: []string{"--open", "--done", "--no-summary"},
+		flags: []string{"--open", "--done", "--tag", "--no-summary"},
 	},
 	{name: "done", ids: true, synopsis: "done ID", desc: []string{"mark a task as done"}},
 	{name: "remove", ids: true, synopsis: "remove ID", desc: []string{"remove a task"}},
