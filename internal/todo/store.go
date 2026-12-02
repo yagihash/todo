@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"unicode/utf8"
 )
 
 // EnvFile is the environment variable that overrides the default file path.
@@ -147,6 +148,12 @@ func checkTasks(path string, tasks []Task) (int, error) {
 		}
 		if _, err := storedPriority(t.Priority); t.Priority != "" && err != nil {
 			return 0, fmt.Errorf("%s: task %d: %w: %w", path, t.ID, err, ErrInvalidFile)
+		}
+		if len(t.Note) > MaxNoteLen {
+			return 0, fmt.Errorf("%s: task %d: the note is %d bytes, at most %d: %w: %w", path, t.ID, len(t.Note), MaxNoteLen, ErrNoteTooLong, ErrInvalidFile)
+		}
+		if !utf8.ValidString(t.Note) {
+			return 0, fmt.Errorf("%s: task %d: the note is not valid UTF-8: %w: %w", path, t.ID, ErrInvalidNote, ErrInvalidFile)
 		}
 		maxID = max(maxID, t.ID)
 	}

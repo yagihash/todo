@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // ErrEmptyText is returned by Add and Edit when the text is empty or only white space.
@@ -37,6 +38,9 @@ type Task struct {
 	// Priority is "high" or "low"; "" is normal, the default, and is saved
 	// without the field. Use SetPriority to change it.
 	Priority string `json:"priority,omitempty"`
+	// Note is free text that may hold several lines ("\n" ends a line). ""
+	// is no note and is saved without the field. Use SetNote to change it.
+	Note string `json:"note,omitempty"`
 }
 
 // clone returns the task with a copy of its tags.
@@ -307,4 +311,37 @@ func storedPriority(p string) (string, error) {
 		return "", nil
 	}
 	return "", fmt.Errorf("priority %q: use %s, %s or %s: %w", p, PriorityHigh, PriorityNormal, PriorityLow, ErrInvalidPriority)
+}
+
+// MaxNoteLen is the longest note, in bytes, after SetNote has normalized it.
+const MaxNoteLen = 4096
+
+// ErrNoteTooLong is wrapped by the error SetNote returns for a note longer
+// than MaxNoteLen bytes, and by the error Load returns for one in a file.
+var ErrNoteTooLong = errors.New("note too long")
+
+// ErrInvalidNote is wrapped by the error SetNote returns for a note that is
+// not valid UTF-8, and by the error Load returns for one in a file.
+var ErrInvalidNote = errors.New("invalid note")
+
+// SetNote sets the note of the task with the given ID and returns the task;
+// an empty note clears it. "\r\n" becomes "\n" and trailing newlines are
+// trimmed. The note must be valid UTF-8 (ErrInvalidNote) and at most
+// MaxNoteLen bytes after that (ErrNoteTooLong); an unknown ID is ErrNotFound.
+// On an error nothing changes. Control characters are kept as given: print a
+// note with Safe, line by line.
+func (l *List) SetNote(id int, note string) (Task, error) {
+	i, ok := l.index(id)
+	if !ok {
+		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	}
+	if !utf8.ValidString(note) {
+		return Task{}, fmt.Errorf("task %d: the note is not valid UTF-8: %w", id, ErrInvalidNote)
+	}
+	note = strings.TrimRight(strings.ReplaceAll(note, "\r\n", "\n"), "\n")
+	if len(note) > MaxNoteLen {
+		return Task{}, fmt.Errorf("task %d: the note is %d bytes, at most %d: %w", id, len(note), MaxNoteLen, ErrNoteTooLong)
+	}
+	l.tasks[i].Note = note
+	return l.tasks[i].clone(), nil
 }
