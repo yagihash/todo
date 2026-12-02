@@ -18,6 +18,7 @@ type command struct {
 	ids      bool                // the first argument is a task ID, completed from the list
 	idsFrom  string              // "trash" to complete the IDs from the trash instead of the list
 	flagVals map[string][]string // the words that complete the value of a flag
+	files    bool                // the arguments are file names
 	hidden   bool                // a helper for the scripts: not in the usage or the completions
 }
 
@@ -106,6 +107,19 @@ var commands = []command{
 		},
 		flags:    []string{"--format"},
 		flagVals: map[string][]string{"--format": todo.ExportFormats},
+	},
+	{
+		name:     "import",
+		synopsis: "import FILE [--format F]",
+		desc: []string{
+			"add the tasks of FILE; the format (json, csv, md or todotxt) comes from the",
+			"extension (.json, .csv, .md, .txt) or from --format;",
+			"a task whose text is already in the list is skipped, the others get new IDs;",
+			"prints imported N, skipped M; on an error nothing is added",
+		},
+		flags:    []string{"--format"},
+		flagVals: map[string][]string{"--format": todo.ExportFormats},
+		files:    true,
 	},
 	{
 		name:     "backup",
@@ -232,7 +246,7 @@ func words(w []string) string { return strings.Join(w, " ") }
 // body returns the text of the arm of c.
 func arms(b *strings.Builder, body func(c command) string) {
 	for _, c := range commands {
-		if len(c.flags) == 0 && len(argWords(c)) == 0 && !c.ids {
+		if len(c.flags) == 0 && len(argWords(c)) == 0 && !c.ids && !c.files {
 			continue
 		}
 		b.WriteString("    " + c.name + ")\n" + body(c) + "      ;;\n")
@@ -264,6 +278,13 @@ _todo() {
 		}
 		if len(c.flags) > 0 {
 			s += `      COMPREPLY=($(compgen -W "` + words(c.flags) + `" -- "$cur"))` + "\n"
+		}
+		if c.files {
+			s += `      case "$cur" in
+        -*) ;;
+        *) COMPREPLY=($(compgen -f -- "$cur")) ;;
+      esac
+`
 		}
 		if len(argWords(c)) > 0 {
 			s += `      if [ "$COMP_CWORD" -eq 2 ]; then
@@ -319,7 +340,9 @@ _todo() {
 `
 			}
 		}
-		if len(c.flags) > 0 {
+		if c.files {
+			s += "      if [[ $words[CURRENT] == -* ]]; then\n        compadd -- " + words(c.flags) + "\n      else\n        _files\n      fi\n"
+		} else if len(c.flags) > 0 {
 			s += "      compadd -- " + words(c.flags) + "\n"
 		}
 		if len(argWords(c)) > 0 {
@@ -360,6 +383,9 @@ func fishScript() string {
 		} else if len(argWords(c)) > 0 {
 			b.WriteString("complete -c todo -n '" + cond + "; and not __fish_seen_subcommand_from " +
 				words(argWords(c)) + "' -a '" + words(argWords(c)) + "'\n")
+		}
+		if c.files {
+			b.WriteString("complete -c todo -n '" + cond + "' -F\n")
 		}
 		if c.ids {
 			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 2' -a '(__todo_ids" + idsArg(c) + ")'\n")

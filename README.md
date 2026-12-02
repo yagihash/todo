@@ -63,6 +63,13 @@ New to todo? [A first session, step by step](docs/tutorial.md). For what the sav
       "done": true,
       ...
   ```
+- `todo import FILE [--format F]` adds the tasks of FILE to the list and prints `imported N, skipped M`. The format is read from the extension (`.json`, `.csv`, `.md`, `.txt` for `todotxt`) or set with `--format json|csv|md|todotxt` (or `--format=F`), which wins. An unknown extension without `--format`, a missing FILE, an extra argument or an unknown flag prints one line on standard error and exits with 2 for the usage errors. A task whose text is the same as one in the list, after trimming, is skipped (so is a repeat inside FILE), so importing the same file twice adds nothing the second time. Imported tasks get new IDs; the IDs in FILE are ignored. Any other error (a missing file, a bad line, a file over 10 MiB, an unknown format) prints one line starting with `todo: ` and exits with 1; it is all or nothing, so the save file is not changed. What each format keeps is in [docs/file-format.md](docs/file-format.md). Example:
+
+  ```console
+  $ todo export --format csv > todos.csv
+  $ todo import todos.csv
+  imported 0, skipped 3
+  ```
 - `todo backup` copies the save file to `<file>.YYYYMMDD-HHMMSS.bak` (local time) in the same directory, prints the path on one line and exits with 0. At most 10 backups are kept: the oldest are removed. A missing save file, or a second backup in the same second, prints one line on standard error and exits with 1. `todo backup --list` prints the backups, newest first, one per line with the date and the path (nothing when there are none).
 - `todo restore-backup FILE` replaces the save file with the backup FILE and exits with 0. A missing or invalid FILE prints one line on standard error and exits with 1 (the save file is not changed); a missing or an extra argument exits with 2. Example:
 
@@ -154,7 +161,7 @@ Errors go to standard error with exit code 1. `todo` with no arguments prints th
 ## Completion
 
 `todo completion SHELL` prints a completion script. It completes the commands,
-the flags of `list`, the formats of `export --format`, the shells of `completion`, and the IDs of `done`,
+the flags of `list`, the formats of `export --format` and `import --format` (and file names for `import`), the shells of `completion`, and the IDs of `done`,
 `remove`, `restore` (from the trash), `edit`, `move`, `tag` and `untag` (with the text of each task as the hint, where the
 shell shows one). Load it in the shell you use:
 
