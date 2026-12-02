@@ -166,10 +166,10 @@ func TestBashCompletion(t *testing.T) {
 		line string // the words; the last one is the one being completed
 		want string
 	}{
-		{"todo ", "add list done remove edit move tag untag note show prio find due stats tui completion"},
+		{"todo ", "add list archive done remove edit move tag untag note show prio find due stats tui completion"},
 		{"todo l", "list"},
-		{"todo a", "add"},
-		{"todo list --", "--open --done --tag --prio --sort --overdue --due-before --no-summary"},
+		{"todo a", "add archive"},
+		{"todo list --", "--open --done --tag --prio --sort --overdue --due-before --archived --no-summary"},
 		{"todo list --n", "--no-summary"},
 		{"todo completion ", "bash zsh fish"},
 		{"todo completion z", "zsh"},
