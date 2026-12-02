@@ -109,10 +109,13 @@ func Lists(defaultPath string) ([]ListInfo, error) {
 }
 
 // RenameList renames the named list from to to, next to defaultPath. Neither
-// can be DefaultListName. It takes the lock of the list, as Update does, and
-// removes the old lock file. A missing list is an error wrapping
-// fs.ErrNotExist; a to that is in use is an error wrapping ErrListExists and
-// nothing changes. The lists directory is not created.
+// can be DefaultListName. It takes the lock of both lists, as Update does
+// (for a symbolic link, the lock of the file it points to), and keeps them
+// until it is done. The lock files are left in place: removing one while
+// another process waits on it would let two processes hold "the" lock. A
+// missing list is an error wrapping fs.ErrNotExist; a to that is in use is an
+// error wrapping ErrListExists and nothing changes. The lists directory is
+// not created.
 func RenameList(defaultPath, from, to string) error {
 	src, err := ListPath(defaultPath, from)
 	if err != nil {
@@ -125,11 +128,31 @@ func RenameList(defaultPath, from, to string) error {
 	if err := checkListExists(src, from); err != nil {
 		return err
 	}
-	unlock, err := lockFile(src, src)
+	srcTarget, err := resolveLink(src)
 	if err != nil {
-		return err
+		return fmt.Errorf("lock %s: %w", src, err)
 	}
-	defer unlock()
+	dstTarget, err := resolveLink(dst)
+	if err != nil {
+		return fmt.Errorf("lock %s: %w", dst, err)
+	}
+	// Lock in a fixed order, so two renames in opposite directions do not
+	// wait on each other. One lock when both names end at the same file.
+	type lock struct{ path, target string }
+	locks := []lock{{src, srcTarget}, {dst, dstTarget}}
+	if dstTarget < srcTarget {
+		locks[0], locks[1] = locks[1], locks[0]
+	}
+	for i, l := range locks {
+		if i == 1 && l.target == locks[0].target {
+			break
+		}
+		unlock, err := lockFile(l.path, l.target)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	if err := checkListExists(src, from); err != nil {
 		return err
 	}
@@ -145,13 +168,14 @@ func RenameList(defaultPath, from, to string) error {
 		os.Remove(dst)
 		return fmt.Errorf("rename list %q to %q: %w", from, to, err)
 	}
-	os.Remove(src + ".lock")
 	return nil
 }
 
 // DeleteList deletes the named list next to defaultPath. It cannot be
-// DefaultListName. It takes the lock of the list, as Update does, and removes
-// the lock file too. A missing list is an error wrapping fs.ErrNotExist.
+// DefaultListName. It takes the lock of the list, as Update does (for a
+// symbolic link, the lock of the file it points to), and leaves the lock file
+// in place, as another process may wait on it. A missing list is an error
+// wrapping fs.ErrNotExist.
 func DeleteList(defaultPath, name string) error {
 	p, err := ListPath(defaultPath, name)
 	if err != nil {
@@ -160,7 +184,11 @@ func DeleteList(defaultPath, name string) error {
 	if err := checkListExists(p, name); err != nil {
 		return err
 	}
-	unlock, err := lockFile(p, p)
+	target, err := resolveLink(p)
+	if err != nil {
+		return fmt.Errorf("lock %s: %w", p, err)
+	}
+	unlock, err := lockFile(p, target)
 	if err != nil {
 		return err
 	}
@@ -171,7 +199,6 @@ func DeleteList(defaultPath, name string) error {
 		}
 		return fmt.Errorf("delete list %q: %w", name, err)
 	}
-	os.Remove(p + ".lock")
 	return nil
 }
 

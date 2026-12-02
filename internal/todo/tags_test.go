@@ -214,8 +214,8 @@ func TestLoadTags(t *testing.T) {
 			}
 			l, err := Load(path)
 			if tt.bad {
-				if !errors.Is(err, ErrInvalidFile) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "task 7") {
-					t.Fatalf("err = %v, want ErrInvalidFile naming the file and task 7", err)
+				if !errors.Is(err, ErrInvalidFile) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "(ID 7)") {
+					t.Fatalf("err = %v, want ErrInvalidFile naming the file and ID 7", err)
 				}
 				return
 			}
@@ -244,5 +244,17 @@ func TestSaveLoadTags(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Tasks(), l.Tasks()) {
 		t.Errorf("loaded %v, want %v", got.Tasks(), l.Tasks())
+	}
+}
+
+func TestLoadTagErrorForm(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.json")
+	data := `{"next_id":9,"tasks":[],"archived":[{"id":3,"text":"a","tags":["A"]}]}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(path)
+	if !errors.Is(err, ErrInvalidFile) || !strings.HasPrefix(err.Error(), path+": archived task 1 (ID 3): ") {
+		t.Errorf("err = %v", err)
 	}
 }

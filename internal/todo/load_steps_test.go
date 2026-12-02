@@ -69,7 +69,7 @@ func TestCheckTasks(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := checkTasks("f.json", tt.tasks)
+			got, err := checkTasks("f.json", "", tt.tasks)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, want error: %v", err, tt.wantErr)
 			}
