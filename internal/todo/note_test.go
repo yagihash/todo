@@ -174,7 +174,7 @@ func TestCheckTasksInvalidNote(t *testing.T) {
 func TestNotePrintedWithSafe(t *testing.T) {
 	var l List
 	l.Add("x")
-	raw := "plain\n\x1b[31mred\x1b[0m\nflip ‮abc⁦ end"
+	raw := "plain\n\x1b[31mred\x1b[0m\nflip \u202eabc\u2066 end"
 	task, err := l.SetNote(1, raw)
 	if err != nil || task.Note != raw {
 		t.Fatalf("note %q, err %v", task.Note, err)
@@ -182,7 +182,7 @@ func TestNotePrintedWithSafe(t *testing.T) {
 	for _, line := range strings.Split(task.Note, "\n") {
 		out := Safe(line)
 		for _, r := range out {
-			if r == 0x1b || r == '‮' || r == '⁦' || IsControl(r) {
+			if r == 0x1b || r == '\u202e' || r == '\u2066' || IsControl(r) {
 				t.Errorf("Safe(%q) = %q still has %U", line, out, r)
 			}
 		}
