@@ -54,29 +54,32 @@ func TestListProperties(t *testing.T) {
 func propRun(seed uint64, path string, save bool) error {
 	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 	l := &List{}
-	var model []Task
+	var model, archModel []Task
 	maxGiven := 0
 	ops := 1 + rng.IntN(propMaxOps)
 
 	for step := 1; step <= ops; step++ {
 		before := l.Clone()
-		desc, failed, problem := propApply(rng, l, &model, &maxGiven)
+		desc, failed, problem := propApply(rng, l, &model, &archModel, &maxGiven)
 		where := fmt.Sprintf("step %d, %s", step, desc)
 		if problem != nil {
 			return fmt.Errorf("%s: %v", where, problem)
 		}
 
-		if failed && (!sameTasks(l.Tasks(), before.Tasks()) || l.nextID != before.nextID) {
+		if failed && (!sameTasks(l.Tasks(), before.Tasks()) || !sameTasks(l.Archived(), before.Archived()) || l.nextID != before.nextID) {
 			return fmt.Errorf("%s: failed but changed the list: before %v/%d, after %v/%d",
 				where, before.Tasks(), before.nextID, l.Tasks(), l.nextID)
 		}
 		if got := l.Tasks(); !sameTasks(got, model) {
 			return fmt.Errorf("%s: tasks %v differ from the model %v", where, got, model)
 		}
+		if got := l.Archived(); !sameTasks(got, archModel) {
+			return fmt.Errorf("%s: archive %v differs from the model %v", where, got, archModel)
+		}
 		seen := map[int]bool{}
-		for _, task := range l.Tasks() {
+		for _, task := range append(l.Tasks(), l.Archived()...) {
 			if task.ID <= 0 || seen[task.ID] {
-				return fmt.Errorf("%s: ID %d is not positive or not unique in %v", where, task.ID, l.Tasks())
+				return fmt.Errorf("%s: ID %d is not positive or not unique across tasks and archive in %v and %v", where, task.ID, l.Tasks(), l.Archived())
 			}
 			seen[task.ID] = true
 		}
@@ -110,6 +113,9 @@ func propRoundTrip(l *List, path string) error {
 	if !sameTasks(got.Tasks(), l.Tasks()) {
 		return fmt.Errorf("load gave %v, saved %v", got.Tasks(), l.Tasks())
 	}
+	if !sameTasks(got.Archived(), l.Archived()) {
+		return fmt.Errorf("load gave archive %v, saved %v", got.Archived(), l.Archived())
+	}
 	if got.nextID != l.nextID {
 		return fmt.Errorf("load gave next ID %d, saved %d", got.nextID, l.nextID)
 	}
@@ -120,7 +126,7 @@ func propRoundTrip(l *List, path string) error {
 // model, and keeps the largest given ID up to date. It returns a description,
 // whether the operation returned an error, and a problem when that does not
 // match what the model expects.
-func propApply(rng *rand.Rand, l *List, model *[]Task, maxGiven *int) (desc string, failed bool, problem error) {
+func propApply(rng *rand.Rand, l *List, model, archModel *[]Task, maxGiven *int) (desc string, failed bool, problem error) {
 	// pick returns the ID of a task in the model about half of the time, and
 	// otherwise any ID, which may be unknown, zero or negative.
 	pick := func() int {
@@ -137,7 +143,7 @@ func propApply(rng *rand.Rand, l *List, model *[]Task, maxGiven *int) (desc stri
 
 	var err error
 	var wantFail bool
-	switch rng.IntN(7) {
+	switch rng.IntN(8) {
 	case 0:
 		desc = fmt.Sprintf("Add(%q)", text)
 		var task Task
@@ -200,6 +206,24 @@ func propApply(rng *rand.Rand, l *List, model *[]Task, maxGiven *int) (desc stri
 		if !wantFail {
 			(*model)[i].Due = due
 		}
+	case 6:
+		desc = "Archive()"
+		var want []Task
+		var keep []Task
+		for _, task := range *model {
+			if task.Done {
+				want = append(want, task)
+			} else {
+				keep = append(keep, task)
+			}
+		}
+		got := l.Archive()
+		if got == nil || !sameTasks(got, want) {
+			problem = fmt.Errorf("returned %v, want %v", got, want)
+		}
+		*model = keep
+		*archModel = append(*archModel, want...)
+		return desc, false, problem
 	default:
 		id := pick()
 		done := rng.IntN(2) == 0

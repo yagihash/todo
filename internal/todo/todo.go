@@ -59,8 +59,9 @@ func (t Task) clone() Task {
 // List keeps tasks in memory. The zero value is an empty list ready to use.
 // It is not safe for concurrent use.
 type List struct {
-	tasks  []Task
-	nextID int
+	tasks    []Task
+	archived []Task // done tasks moved out of tasks by Archive; see archive.go
+	nextID   int
 }
 
 // Add appends a new task at the end of the list and returns it. IDs start at 1 and count up from the
@@ -83,7 +84,7 @@ func (l *List) Add(text string) (Task, error) {
 // Clone returns a copy of the list that shares nothing with it, next ID
 // included.
 func (l *List) Clone() *List {
-	return &List{tasks: l.Tasks(), nextID: l.nextID}
+	return &List{tasks: l.Tasks(), archived: l.Archived(), nextID: l.nextID}
 }
 
 // Tasks returns a copy of the tasks in the order of the list: the order they
