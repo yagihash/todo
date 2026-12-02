@@ -353,9 +353,9 @@ func TestListFilters(t *testing.T) {
 		{[]string{"--no-summary", "--open"}, 0, "1  [ ] a\n3  [ ] c\n", ""},
 		{[]string{"--done", "--no-summary"}, 0, "2  [x] b\n", ""},
 		{[]string{"--no-summary", "--open", "--done"}, 1, "", "todo: list: --open and --done cannot be used together\n"},
-		{[]string{"--no-summery"}, 1, "", "todo: list: unknown flag \"--no-summery\"\n"},
+		{[]string{"--no-summery"}, 2, "", "todo: list: unknown flag \"--no-summery\"\n" + usage},
 		{[]string{"--open", "--done"}, 1, "", "todo: list: --open and --done cannot be used together\n"},
-		{[]string{"--bogus"}, 1, "", "todo: list: unknown flag \"--bogus\"\n"},
+		{[]string{"--bogus"}, 2, "", "todo: list: unknown flag \"--bogus\"\n" + usage},
 		{[]string{"--open", "x"}, 1, "", "todo: list: unexpected argument \"x\"\n"},
 	}
 	for _, tt := range tests {
@@ -1307,8 +1307,12 @@ func TestHelpEveryCommand(t *testing.T) {
 
 func TestHelpErrors(t *testing.T) {
 	for _, args := range [][]string{{"help", "nosuch"}, {"help", "__ids"}, {"help", "add", "list"}} {
+		want := 1 // an unknown command exits like the dispatcher
+		if len(args) > 2 {
+			want = 2
+		}
 		var out, errb bytes.Buffer
-		if code := run(args, &out, &errb, "x"); code != 2 || out.Len() != 0 || strings.Count(errb.String(), "\n") != 1 || !strings.HasPrefix(errb.String(), "todo: ") {
+		if code := run(args, &out, &errb, "x"); code != want || out.Len() != 0 || strings.Count(errb.String(), "\n") != 1 || !strings.HasPrefix(errb.String(), "todo: ") {
 			t.Errorf("%v: code %d, out %q, err %q", args, code, out.String(), errb.String())
 		}
 	}
