@@ -4,8 +4,10 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -258,5 +260,65 @@ func TestRestoreBackupTakesTheLock(t *testing.T) {
 	}
 	if !errors.Is(err, ErrLocked) {
 		t.Errorf("err = %v, want ErrLocked", err)
+	}
+}
+
+// pinFile makes it impossible to remove the file at path until the test ends,
+// or skips the test when the system gives no way to do that: an open handle on
+// Windows, the immutable flag (chflags uchg, chattr +i) elsewhere, which
+// needs the right to set it.
+func pinFile(t *testing.T, path string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		// Go does not open files with FILE_SHARE_DELETE, so the file cannot be
+		// removed while it is open.
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		return
+	}
+	set, unset := []string{"chattr", "+i", path}, []string{"chattr", "-i", path}
+	if runtime.GOOS == "darwin" {
+		set, unset = []string{"chflags", "uchg", path}, []string{"chflags", "nouchg", path}
+	}
+	if out, err := exec.Command(set[0], set[1:]...).CombinedOutput(); err != nil {
+		t.Skipf("cannot make a file unremovable: %s %v: %s", set[0], err, out)
+	}
+	t.Cleanup(func() { exec.Command(unset[0], unset[1:]...).Run() })
+}
+
+func TestBackupRemoveFailureKeepsNewBackup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "todos.json")
+	putFile(t, path, "[]", 0o600)
+	base := time.Date(2026, 5, 1, 12, 0, 0, 0, time.Local)
+	var made []string
+	for i := range MaxBackups {
+		p, err := Backup(path, base.Add(time.Duration(i)*time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		made = append(made, p)
+	}
+	pinFile(t, made[0])
+
+	newest, err := Backup(path, base.Add(MaxBackups*time.Minute))
+	if err == nil || !strings.Contains(err.Error(), "remove the old backup") {
+		t.Fatalf("err = %v, want one about removing the old backup", err)
+	}
+	if want := path + "." + base.Add(MaxBackups*time.Minute).Format(backupTimeLayout) + backupSuffix; newest != want {
+		t.Errorf("path = %q, want %q", newest, want)
+	}
+	if data, rerr := os.ReadFile(newest); rerr != nil || string(data) != "[]" {
+		t.Errorf("the new backup: %q, %v", data, rerr)
+	}
+	// The old backup that could not be removed is still there, and so are the
+	// ones that were not asked to go.
+	for _, p := range made {
+		if _, serr := os.Stat(p); serr != nil {
+			t.Errorf("%s: %v", p, serr)
+		}
 	}
 }

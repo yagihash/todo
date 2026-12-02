@@ -1,6 +1,7 @@
 package todo
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"path/filepath"
@@ -132,7 +133,8 @@ func propRoundTrip(l *List, path string) error {
 // propApply picks one random operation and applies it to the list and to the
 // model, and keeps the largest given ID up to date. It returns a description,
 // whether the operation returned an error, and a problem when that does not
-// match what the model expects.
+// match what the model expects: whether it failed, which error it wraps, and
+// the task it returns.
 func propApply(rng *rand.Rand, l *List, model, archModel, trashModel *[]Task, maxGiven *int) (desc string, failed bool, problem error) {
 	// pick returns the ID of a task in the model about half of the time, and
 	// otherwise any ID, which may be unknown, zero or negative.
@@ -148,71 +150,93 @@ func propApply(rng *rand.Rand, l *List, model, archModel, trashModel *[]Task, ma
 	text := propTexts[rng.IntN(len(propTexts))]
 	trimmed := strings.TrimSpace(text)
 
-	var err error
-	var wantFail bool
+	var (
+		got     Task  // what the operation returned
+		want    Task  // what the model expects it to return
+		err     error // what the operation returned
+		wantErr error // the error the operation must wrap, if it fails; nil if it has none
+		// wantFail is whether the operation must fail.
+		wantFail bool
+	)
 	switch rng.IntN(10) {
 	case 0:
 		desc = fmt.Sprintf("Add(%q)", text)
-		var task Task
-		task, err = l.Add(text)
-		wantFail = trimmed == ""
-		if err == nil {
-			*maxGiven = max(*maxGiven, task.ID)
-			*model = append(*model, task)
+		want = Task{ID: l.nextID + 1, Text: trimmed}
+		got, err = l.Add(text)
+		wantFail, wantErr = trimmed == "", ErrEmptyText
+		if !wantFail {
+			*maxGiven = max(*maxGiven, want.ID)
+			*model = append(*model, want)
 		}
 	case 1:
 		id := pick()
 		desc = fmt.Sprintf("Remove(%d)", id)
 		i := at(id)
-		_, err = l.Remove(id)
-		wantFail = i < 0
+		wantFail, wantErr = i < 0, ErrNotFound
+		got, err = l.Remove(id)
 		if !wantFail {
-			*trashModel = append(*trashModel, (*model)[i])
+			want = (*model)[i]
+			*trashModel = append(*trashModel, want)
 			*model = slices.Delete(*model, i, i+1)
 		}
 	case 2:
 		id := pick()
 		desc = fmt.Sprintf("Edit(%d, %q)", id, text)
 		i := at(id)
-		_, err = l.Edit(id, text)
-		wantFail = i < 0 || trimmed == ""
+		// The text is checked first, so a blank text is ErrEmptyText also
+		// for an unknown ID.
+		wantFail, wantErr = i < 0 || trimmed == "", ErrNotFound
+		if trimmed == "" {
+			wantErr = ErrEmptyText
+		}
+		got, err = l.Edit(id, text)
 		if !wantFail {
 			(*model)[i].Text = trimmed
+			want = (*model)[i]
 		}
 	case 3:
 		id := pick()
 		place := rng.IntN(len(*model)+5) - 2
 		desc = fmt.Sprintf("Move(%d, %d)", id, place)
 		i := at(id)
-		_, err = l.Move(id, place)
 		wantFail = i < 0 || place < 1 || place > len(*model)
+		if i < 0 {
+			wantErr = ErrNotFound
+		}
+		got, err = l.Move(id, place)
 		if !wantFail {
-			task := (*model)[i]
+			want = (*model)[i]
 			*model = slices.Delete(*model, i, i+1)
-			*model = slices.Insert(*model, place-1, task)
+			*model = slices.Insert(*model, place-1, want)
 		}
 	case 4:
 		id := pick()
 		p := propPriorities[rng.IntN(len(propPriorities))]
 		desc = fmt.Sprintf("SetPriority(%d, %q)", id, p)
 		i := at(id)
-		_, err = l.SetPriority(id, p)
-		wantFail = i < 0 || p == "HIGH" || p == "urgent" || p == ""
+		badPriority := p == "HIGH" || p == "urgent" || p == ""
+		wantFail, wantErr = i < 0 || badPriority, ErrInvalidPriority
+		if i < 0 {
+			wantErr = ErrNotFound
+		}
+		got, err = l.SetPriority(id, p)
 		if !wantFail {
 			if p == PriorityNormal {
 				p = ""
 			}
 			(*model)[i].Priority = p
+			want = (*model)[i]
 		}
 	case 5:
 		id := pick()
 		due := propDues[rng.IntN(len(propDues))]
 		desc = fmt.Sprintf("SetDue(%d, %v)", id, due)
 		i := at(id)
-		_, err = l.SetDue(id, due)
-		wantFail = i < 0
+		wantFail, wantErr = i < 0, ErrNotFound
+		got, err = l.SetDue(id, due)
 		if !wantFail {
 			(*model)[i].Due = due
+			want = (*model)[i]
 		}
 	case 6:
 		desc = "Archive()"
@@ -236,10 +260,11 @@ func propApply(rng *rand.Rand, l *List, model, archModel, trashModel *[]Task, ma
 		id := pick()
 		desc = fmt.Sprintf("Restore(%d)", id)
 		i := slices.IndexFunc(*trashModel, func(t Task) bool { return t.ID == id })
-		_, err = l.Restore(id)
-		wantFail = i < 0
+		wantFail, wantErr = i < 0, ErrNotFound
+		got, err = l.Restore(id)
 		if !wantFail {
-			*model = append(*model, (*trashModel)[i])
+			want = (*trashModel)[i]
+			*model = append(*model, want)
 			*trashModel = slices.Delete(*trashModel, i, i+1)
 		}
 	case 8:
@@ -255,16 +280,22 @@ func propApply(rng *rand.Rand, l *List, model, archModel, trashModel *[]Task, ma
 		done := rng.IntN(2) == 0
 		desc = fmt.Sprintf("SetDone(%d, %t)", id, done)
 		i := at(id)
-		_, err = l.SetDone(id, done)
-		wantFail = i < 0
+		wantFail, wantErr = i < 0, ErrNotFound
+		got, err = l.SetDone(id, done)
 		if !wantFail {
 			(*model)[i].Done = done
+			want = (*model)[i]
 		}
 	}
-	if wantFail && err == nil {
+	switch {
+	case wantFail && err == nil:
 		problem = fmt.Errorf("succeeded, want an error")
-	} else if !wantFail && err != nil {
+	case wantFail && wantErr != nil && !errors.Is(err, wantErr):
+		problem = fmt.Errorf("failed with %v, want an error wrapping %v", err, wantErr)
+	case !wantFail && err != nil:
 		problem = fmt.Errorf("failed: %v", err)
+	case !wantFail && !sameTasks([]Task{got}, []Task{want}):
+		problem = fmt.Errorf("returned %v, want %v", got, want)
 	}
 	return desc, err != nil, problem
 }

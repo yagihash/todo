@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1987,8 +1988,38 @@ func TestPagingEmpty(t *testing.T) {
 	_ = m.View()
 }
 
+// colourSequence is an SGR sequence (ESC [ parameters m).
+var colourSequence = regexp.MustCompile(`\x1b\[([0-9;:]*)m`)
+
+// hasColour reports whether s holds an SGR sequence with a colour parameter:
+// 30 to 39 or 90 to 97 (foreground, 38 for an extended one), 40 to 49 or 100
+// to 107 (background, 48 for an extended one).
+func hasColour(s string) bool {
+	for _, m := range colourSequence.FindAllStringSubmatch(s, -1) {
+		for _, p := range strings.FieldsFunc(m[1], func(r rune) bool { return r == ';' || r == ':' }) {
+			n, err := strconv.Atoi(p)
+			if err == nil && (n >= 30 && n <= 49 || n >= 90 && n <= 97 || n >= 100 && n <= 107) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestHasColour(t *testing.T) {
+	for _, s := range []string{"\x1b[31m", "\x1b[1;32m", "\x1b[0;7;44m", "\x1b[38;5;196m", "\x1b[38:2::255:0:0m", "\x1b[39m", "\x1b[49m", "\x1b[93m", "\x1b[104m", "a\x1b[1mb\x1b[31mc"} {
+		if !hasColour(s) {
+			t.Errorf("hasColour(%q) = false", s)
+		}
+	}
+	for _, s := range []string{"", "plain", "\x1b[m", "\x1b[0m", "\x1b[1m", "\x1b[7m", "\x1b[1;4;7m", "\x1b[2K", "\x1b[10;20H", "[31m"} {
+		if hasColour(s) {
+			t.Errorf("hasColour(%q) = true", s)
+		}
+	}
+}
+
 func TestNoColourSequences(t *testing.T) {
-	re := regexp.MustCompile(`\x1b\[(3|9|4)\d*m`)
 	for _, env := range []string{"", "1"} {
 		t.Run("NO_COLOR="+env, func(t *testing.T) {
 			if env != "" {
@@ -1997,7 +2028,7 @@ func TestNoColourSequences(t *testing.T) {
 			m := pagingModel(t, 20)
 			m, _ = press(t, m, ctrlD, ch('?'))
 			for _, v := range []string{m.View().Content, pagingView(t, m)} {
-				if re.MatchString(v) {
+				if hasColour(v) {
 					t.Fatalf("colour sequence in view:\n%q", v)
 				}
 			}

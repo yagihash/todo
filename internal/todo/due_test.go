@@ -215,7 +215,9 @@ func TestLoadDue(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "todos.json")
 			body := `{"next_id":10,"tasks":[{"id":1,"text":"a","done":false},{"id":7,"text":"b","done":false,"due":` + tt.due + `}]}`
-			os.WriteFile(path, []byte(body), 0o600)
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			l, err := Load(path)
 			if tt.ok {
 				if err != nil {
@@ -231,6 +233,9 @@ func TestLoadDue(t *testing.T) {
 			}
 			if !errors.Is(err, ErrInvalidDue) {
 				t.Errorf("err = %v, want ErrInvalidDue", err)
+			}
+			if !errors.Is(err, ErrInvalidFile) {
+				t.Errorf("err = %v, want ErrInvalidFile", err)
 			}
 		})
 	}

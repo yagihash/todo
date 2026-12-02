@@ -114,8 +114,10 @@ func TestListArchived(t *testing.T) {
 
 func TestListArchivedEmpty(t *testing.T) {
 	path := archiveSetup(t, []string{"a"})
-	if code, out, _ := runCmd(t, path, "list", "--archived"); code != 0 || out != "" {
-		t.Fatalf("code=%d out=%q", code, out)
+	for _, args := range [][]string{{"list", "--archived"}, {"list", "--archived", "--no-summary"}} {
+		if code, out, e := runCmd(t, path, args...); code != 0 || out != "" || e != "" {
+			t.Errorf("%v: code=%d out=%q err=%q", args, code, out, e)
+		}
 	}
 }
 
