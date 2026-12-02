@@ -86,8 +86,11 @@ func TestNewChangeDropsRedo(t *testing.T) {
 
 func TestHistoryLimit(t *testing.T) {
 	p := histSetup(t)
-	for i := 0; i < 101; i++ {
-		addTask(t, p, fmt.Sprint("t", i))
+	addTask(t, p, "t") // change 1; the next 100 edit its title, so the file stays small
+	for i := 1; i < 101; i++ {
+		if err := Update(p, func(l *List) error { _, err := l.Edit(1, fmt.Sprint("t", i)); return err }); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for i := 0; i < 100; i++ {
 		if err := Undo(p); err != nil {

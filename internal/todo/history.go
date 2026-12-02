@@ -59,6 +59,7 @@ type historyLine struct {
 type journal struct {
 	entries []historyEntry
 	cur     int
+	base    int // entries before base are dropped: they are not undoable
 	lines   int
 }
 
@@ -92,11 +93,8 @@ func (j *journal) apply(ln historyLine) error {
 	case ln.Op == "do":
 		j.entries = append(j.entries[:j.cur], ln.historyEntry)
 		j.cur++
-		if len(j.entries) > MaxHistory {
-			j.entries = j.entries[len(j.entries)-MaxHistory:]
-			j.cur = len(j.entries)
-		}
-	case ln.Op == "undo" && j.cur > 0:
+		j.base = max(j.base, len(j.entries)-MaxHistory)
+	case ln.Op == "undo" && j.cur > j.base:
 		j.cur--
 	case ln.Op == "redo" && j.cur < len(j.entries):
 		j.cur++
@@ -109,8 +107,9 @@ func (j *journal) apply(ln historyLine) error {
 // appendJournal adds ln to the journal at name and syncs it, so a crash can
 // leave at most a truncated last line and never changes the earlier ones.
 // When the journal got long, it is rewritten atomically instead.
-func appendJournal(name string, j *journal, ln historyLine, trimmed bool) error {
-	if trimmed || j.lines > 3*MaxHistory {
+func appendJournal(name string, j *journal, ln historyLine) error {
+	if j.lines > 3*MaxHistory || j.base > MaxHistory {
+		j.entries, j.cur, j.base = j.entries[j.base:], j.cur-j.base, 0
 		return rewriteJournal(name, j)
 	}
 	data, err := json.Marshal(ln)
@@ -158,12 +157,11 @@ func recordHistory(target string, before, after []byte) error {
 		j = &journal{}
 		os.Remove(name)
 	}
-	trimmed := j.cur >= MaxHistory // this entry pushes the oldest out
 	ln := historyLine{Op: "do", historyEntry: historyEntry{Before: before, After: after}}
 	if err := j.apply(ln); err != nil {
 		return err
 	}
-	if err := appendJournal(name, j, ln, trimmed); err != nil {
+	if err := appendJournal(name, j, ln); err != nil {
 		return err
 	}
 	return warn
@@ -203,7 +201,7 @@ func stepHistory(path string, undo bool) error {
 	op := "redo"
 	if undo {
 		op = "undo"
-		if j.cur == 0 {
+		if j.cur == j.base {
 			return fmt.Errorf("%s: %w", path, ErrNothingToUndo)
 		}
 		e = j.entries[j.cur-1]
@@ -234,7 +232,7 @@ func stepHistory(path string, undo bool) error {
 	if err := j.apply(ln); err != nil {
 		return err
 	}
-	if err := appendJournal(name, j, ln, false); err != nil {
+	if err := appendJournal(name, j, ln); err != nil {
 		return fmt.Errorf("%s: the file was restored, but the journal was not updated: %w", path, err)
 	}
 	return nil
