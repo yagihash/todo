@@ -12,6 +12,7 @@ type command struct {
 	desc     []string // the description, one entry per line
 	flags    []string // the flags the command accepts
 	args     []string // the words that complete the first argument, if fixed
+	cmdArg   bool     // the first argument is a command name
 	ids      bool     // the first argument is a task ID, completed from the list
 	idsFrom  string   // "trash" to complete the IDs from the trash instead of the list
 	hidden   bool     // a helper for the scripts: not in the usage or the completions
@@ -95,6 +96,7 @@ var commands = []command{
 		flags: []string{"--json", "--width"},
 	},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
+	{name: "help", synopsis: "help [COMMAND]", desc: []string{"show the usage, or the help of one command"}, cmdArg: true},
 	{name: "completion", synopsis: "completion SHELL", desc: []string{"print the completion script of bash, zsh or fish"}, args: shells},
 	{
 		name:     "__ids",
@@ -172,13 +174,41 @@ func idsArg(c command) string {
 	return " " + c.idsFrom
 }
 
+// argWords returns the words that complete the first argument of c.
+func argWords(c command) []string {
+	if c.cmdArg {
+		return commandNames()
+	}
+	return c.args
+}
+
+// helpText builds the help of the non-hidden command name from commands, or
+// reports false if there is none.
+func helpText(name string) (string, bool) {
+	for _, c := range commands {
+		if c.hidden || c.name != name {
+			continue
+		}
+		var b strings.Builder
+		b.WriteString("usage: todo " + c.synopsis + "\n")
+		for _, d := range c.desc {
+			b.WriteString(d + "\n")
+		}
+		if len(c.flags) > 0 {
+			b.WriteString("flags: " + words(c.flags) + "\n")
+		}
+		return b.String(), true
+	}
+	return "", false
+}
+
 func words(w []string) string { return strings.Join(w, " ") }
 
 // arms writes one case arm per command that has flags or fixed arguments.
 // body returns the text of the arm of c.
 func arms(b *strings.Builder, body func(c command) string) {
 	for _, c := range commands {
-		if len(c.flags) == 0 && len(c.args) == 0 && !c.ids {
+		if len(c.flags) == 0 && len(argWords(c)) == 0 && !c.ids {
 			continue
 		}
 		b.WriteString("    " + c.name + ")\n" + body(c) + "      ;;\n")
@@ -202,9 +232,9 @@ _todo() {
 		if len(c.flags) > 0 {
 			s += `      COMPREPLY=($(compgen -W "` + words(c.flags) + `" -- "$cur"))` + "\n"
 		}
-		if len(c.args) > 0 {
+		if len(argWords(c)) > 0 {
 			s += `      if [ "$COMP_CWORD" -eq 2 ]; then
-        COMPREPLY=($(compgen -W "` + words(c.args) + `" -- "$cur"))
+        COMPREPLY=($(compgen -W "` + words(argWords(c)) + `" -- "$cur"))
       fi
 `
 		}
@@ -250,8 +280,8 @@ _todo() {
 		if len(c.flags) > 0 {
 			s += "      compadd -- " + words(c.flags) + "\n"
 		}
-		if len(c.args) > 0 {
-			s += "      if (( CURRENT == 3 )); then\n        compadd -- " + words(c.args) + "\n      fi\n"
+		if len(argWords(c)) > 0 {
+			s += "      if (( CURRENT == 3 )); then\n        compadd -- " + words(argWords(c)) + "\n      fi\n"
 		}
 		if c.ids {
 			s += "      if (( CURRENT == 3 )); then\n        _todo_ids" + idsArg(c) + "\n      fi\n"
@@ -279,9 +309,9 @@ func fishScript() string {
 		for _, f := range c.flags {
 			b.WriteString("complete -c todo -n '" + cond + "' -l " + strings.TrimPrefix(f, "--") + "\n")
 		}
-		if len(c.args) > 0 {
+		if len(argWords(c)) > 0 {
 			b.WriteString("complete -c todo -n '" + cond + "; and not __fish_seen_subcommand_from " +
-				words(c.args) + "' -a '" + words(c.args) + "'\n")
+				words(argWords(c)) + "' -a '" + words(argWords(c)) + "'\n")
 		}
 		if c.ids {
 			b.WriteString("complete -c todo -n '" + cond + "; and test (count (commandline -opc)) -eq 2' -a '(__todo_ids" + idsArg(c) + ")'\n")

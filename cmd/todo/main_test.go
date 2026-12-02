@@ -1231,3 +1231,39 @@ func TestStatsBars(t *testing.T) {
 		t.Fatalf("got %q want %q", out, want)
 	}
 }
+
+func TestHelpUsage(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"help"}, &out, &errb, "x"); code != 0 || out.String() != usage || errb.Len() != 0 {
+		t.Errorf("help: code %d, out %q, err %q", code, out.String(), errb.String())
+	}
+}
+
+func TestHelpEveryCommand(t *testing.T) {
+	for _, c := range commands {
+		if c.hidden {
+			continue
+		}
+		var out, errb bytes.Buffer
+		if code := run([]string{"help", c.name}, &out, &errb, "x"); code != 0 || errb.Len() != 0 {
+			t.Errorf("help %s: code %d, err %q", c.name, code, errb.String())
+		}
+		want := []string{"usage: todo " + c.synopsis + "\n"}
+		want = append(want, c.desc...)
+		want = append(want, c.flags...)
+		for _, w := range want {
+			if !strings.Contains(out.String(), w) {
+				t.Errorf("help %s: %q lacks %q", c.name, out.String(), w)
+			}
+		}
+	}
+}
+
+func TestHelpErrors(t *testing.T) {
+	for _, args := range [][]string{{"help", "nosuch"}, {"help", "__ids"}, {"help", "add", "list"}} {
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb, "x"); code != 2 || out.Len() != 0 || strings.Count(errb.String(), "\n") != 1 || !strings.HasPrefix(errb.String(), "todo: ") {
+			t.Errorf("%v: code %d, out %q, err %q", args, code, out.String(), errb.String())
+		}
+	}
+}

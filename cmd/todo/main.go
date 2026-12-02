@@ -93,6 +93,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
 		return ids(args[1:], stdout, path)
+	case "help":
+		return help(args[1:], stdout, stderr)
 	case "completion":
 		return completion(args[1:], stdout, stderr)
 	default:
@@ -695,6 +697,26 @@ func tuiCmd(args []string, stderr io.Writer, path string) int {
 		return fail(stderr, err)
 	}
 	return 0
+}
+
+// help prints the usage, or the help of one command, on standard output.
+// An unknown command or too many arguments exit with 2.
+func help(args []string, stdout, stderr io.Writer) int {
+	switch len(args) {
+	case 0:
+		fmt.Fprint(stdout, usage)
+		return 0
+	case 1:
+		text, ok := helpText(args[0])
+		if !ok {
+			fmt.Fprintf(stderr, "todo: unknown command %q\n", todo.Safe(args[0]))
+			return 2
+		}
+		fmt.Fprint(stdout, text)
+		return 0
+	}
+	fmt.Fprintln(stderr, "todo: help: expected at most one command")
+	return 2
 }
 
 func completion(args []string, stdout, stderr io.Writer) int {
