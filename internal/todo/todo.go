@@ -34,6 +34,9 @@ type Task struct {
 	// Tags are sorted, unique and valid (see Tag). A task without tags has
 	// none and is saved without the field.
 	Tags []string `json:"tags,omitempty"`
+	// Priority is "high" or "low"; "" is normal, the default, and is saved
+	// without the field. Use SetPriority to change it.
+	Priority string `json:"priority,omitempty"`
 }
 
 // clone returns the task with a copy of its tags.
@@ -263,4 +266,45 @@ func (l *List) Untag(id int, tags ...string) (Task, error) {
 	}
 	l.tasks[i].Tags = keep
 	return l.tasks[i].clone(), nil
+}
+
+// The priorities a task can have. Normal is the default and is kept as "" in
+// Task.Priority.
+const (
+	PriorityHigh   = "high"
+	PriorityNormal = "normal"
+	PriorityLow    = "low"
+)
+
+// ErrInvalidPriority is wrapped by the error SetPriority returns for a value
+// that is not high, normal or low.
+var ErrInvalidPriority = errors.New("invalid priority")
+
+// SetPriority sets the priority of the task with the given ID and returns the
+// task. p is "high", "normal" or "low", in lowercase only; normal is stored as
+// "" in Task.Priority. Another value is an error wrapping ErrInvalidPriority;
+// an unknown ID is ErrNotFound. On an error nothing changes. Setting the
+// priority the task already has is not an error.
+func (l *List) SetPriority(id int, p string) (Task, error) {
+	i, ok := l.index(id)
+	if !ok {
+		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	}
+	stored, err := storedPriority(p)
+	if err != nil {
+		return Task{}, err
+	}
+	l.tasks[i].Priority = stored
+	return l.tasks[i].clone(), nil
+}
+
+// storedPriority checks p and returns the form kept in Task.Priority.
+func storedPriority(p string) (string, error) {
+	switch p {
+	case PriorityHigh, PriorityLow:
+		return p, nil
+	case PriorityNormal:
+		return "", nil
+	}
+	return "", fmt.Errorf("priority %q: use %s, %s or %s: %w", p, PriorityHigh, PriorityNormal, PriorityLow, ErrInvalidPriority)
 }
