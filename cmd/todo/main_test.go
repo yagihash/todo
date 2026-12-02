@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/yagihash/todo/internal/todo"
 )
 
@@ -1098,6 +1100,7 @@ func TestListDueErrors(t *testing.T) {
 
 func TestStats(t *testing.T) {
 	setClock(t, 2026, time.March, 12)
+	t.Setenv("COLUMNS", "")
 	path := filepath.Join(t.TempDir(), "todos.json")
 
 	code, out, errs := runCmd(t, path, "stats")
@@ -1119,9 +1122,37 @@ func TestStats(t *testing.T) {
 		}
 	}
 	code, out, errs = runCmd(t, path, "stats")
-	want := "total    4\ndone     1\nopen     3\noverdue  1\n#home    2\n#x       1\n"
+	b := func(n int) string { return strings.Repeat("█", n) }
+	want := "total    4\ndone     1 " + b(17) + "\nopen     3 " + b(51) + "\noverdue  1 " + b(17) +
+		"\n#home    2 " + b(34) + "\n#x       1 " + b(17) + "\n"
 	if code != 0 || out != want || errs != "" {
 		t.Fatalf("stats: code=%d out=%q err=%q", code, out, errs)
+	}
+	t.Setenv("COLUMNS", "40")
+	want40 := "total    4\ndone     1 " + b(7) + "\nopen     3 " + b(21) + "\noverdue  1 " + b(7) +
+		"\n#home    2 " + b(14) + "\n#x       1 " + b(7) + "\n"
+	for _, args := range [][]string{{"stats"}, {"stats", "--width", "40"}, {"stats", "--width=40"}} {
+		if code, out, _ = runCmd(t, path, args...); code != 0 || out != want40 {
+			t.Fatalf("%v: code=%d out=%q", args, code, out)
+		}
+	}
+	if _, out, _ = runCmd(t, path, "stats", "--width", "80"); out != want {
+		t.Fatalf("--width 80 over COLUMNS=40: %q", out)
+	}
+	for _, c := range []string{"x", "1001", "9223372036854775807"} {
+		t.Setenv("COLUMNS", c)
+		if _, out, _ = runCmd(t, path, "stats"); out != want {
+			t.Fatalf("COLUMNS=%s: %q", c, out)
+		}
+	}
+	for _, w := range []string{"20", "25", "33", "40", "80", "200"} {
+		_, out, _ = runCmd(t, path, "stats", "--width", w)
+		n, _ := strconv.Atoi(w)
+		for _, l := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+			if got := ansi.StringWidth(l); got > n {
+				t.Errorf("width %d: line %q is %d cells", n, l, got)
+			}
+		}
 	}
 
 	code, out, _ = runCmd(t, path, "stats", "--json")
@@ -1143,7 +1174,8 @@ func TestStats(t *testing.T) {
 
 func TestStatsErrors(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "todos.json")
-	for _, args := range [][]string{{"stats", "x"}, {"stats", "--bad"}, {"stats", "--json", "x"}} {
+	for _, args := range [][]string{{"stats", "x"}, {"stats", "--bad"}, {"stats", "--json", "x"},
+		{"stats", "--width", "5"}, {"stats", "--width", "x"}, {"stats", "--width"}, {"stats", "--width=19"}, {"stats", "--width", "1001"}, {"stats", "--width", "9223372036854775807"}, {"stats", "--width="}} {
 		code, out, errs := runCmd(t, path, args...)
 		if code != 2 || out != "" || !strings.Contains(errs, "usage:") {
 			t.Errorf("%v: code=%d out=%q err=%q", args, code, out, errs)
@@ -1155,5 +1187,21 @@ func TestStatsErrors(t *testing.T) {
 	code, out, errs := runCmd(t, path, "stats")
 	if code != 1 || out != "" || !strings.HasPrefix(errs, "todo: ") || strings.Count(errs, "\n") != 1 {
 		t.Errorf("broken: code=%d out=%q err=%q", code, out, errs)
+	}
+}
+
+func TestStatsBars(t *testing.T) {
+	setClock(t, 2026, time.March, 12)
+	t.Setenv("COLUMNS", "")
+	path := filepath.Join(t.TempDir(), "todos.json")
+	for i := 0; i < 30; i++ {
+		runCmd(t, path, "add", "t")
+	}
+	runCmd(t, path, "done", "1")
+	// width 20: label 7 + 2 + count 2 + 1 leaves 8 cells; 1 of 30 rounds up to 1.
+	_, out, _ := runCmd(t, path, "stats", "--width", "20")
+	want := "total    30\ndone      1 █\nopen     29 ███████\noverdue   0\n"
+	if out != want {
+		t.Fatalf("got %q want %q", out, want)
 	}
 }
