@@ -25,6 +25,8 @@ Or run it directly: `go run ./cmd/todo list`.
 - `todo edit ID TEXT...` changes the text of a task and prints it.
 - `todo move ID POS` moves a task to line POS of what `todo list` shows (counted from 1) and prints it. POS must be between 1 and the number of tasks; moving a task to the place it already has changes nothing and is not an error.
 - `todo tag ID TAG...` adds one or more tags to a task and prints it; `todo untag ID TAG...` removes them. A tag is 1 to 32 characters of lowercase letters, digits and `-`, not starting or ending with `-`; a leading `#` is optional and dropped. A task has at most 10 tags. Tags already there (or missing, for `untag`) are not an error. Nothing changes when a command fails. A missing ID or tag, or an ID that is not a number, prints the usage and exits with 2.
+- `todo note ID --text TEXT` saves TEXT as the note of a task; without `--text` the note is read from standard input up to EOF, and `--text ''` clears it. It prints one confirmation line. A note must be valid UTF-8 and at most 4096 bytes (CRLF becomes LF, trailing newlines are dropped); otherwise, or for an unknown ID, nothing changes and it exits with 1. A missing or non-numeric ID, or an unknown flag, prints the usage and exits with 2.
+- `todo show ID` prints a task like `todo list` does (ID, done mark, text, tags), followed by its note, each line indented by 4 spaces. `todo list` does not print notes.
 - `todo tui` opens a terminal UI to browse, add, edit and remove tasks.
 - `todo completion SHELL` prints the completion script of `bash`, `zsh` or `fish` (see [Completion](#completion)).
 
@@ -50,6 +52,11 @@ $ todo list --tag pets
 1 task, 0 done
 $ todo untag 2 home
 2  [ ] walk the dog
+$ todo note 2 --text "the brown one, twice a day"
+saved the note of task 2
+$ todo show 2
+2  [ ] walk the dog
+    the brown one, twice a day
 $ todo remove 1
 1  [x] buy milk
 $ todo list

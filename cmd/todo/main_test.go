@@ -661,3 +661,120 @@ func TestListPrio(t *testing.T) {
 		t.Fatalf("saved order changed: %q", out)
 	}
 }
+
+func withStdin(t *testing.T, s string) {
+	t.Helper()
+	old := stdin
+	stdin = strings.NewReader(s)
+	t.Cleanup(func() { stdin = old })
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestNoteAndShow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "walk dog")
+	runCmd(t, path, "tag", "1", "home")
+
+	code, out, errs := runCmd(t, path, "note", "1", "--text", "one\ntwo")
+	if code != 0 || out != "saved the note of task 1\n" || errs != "" {
+		t.Fatalf("note: code=%d out=%q err=%q", code, out, errs)
+	}
+	code, out, _ = runCmd(t, path, "show", "1")
+	if want := "1  [ ] walk dog #home\n    one\n    two\n"; code != 0 || out != want {
+		t.Fatalf("show: code=%d out=%q want %q", code, out, want)
+	}
+	if _, out, _ = runCmd(t, path, "list"); out != "1  [ ] walk dog #home\n1 task, 0 done\n" {
+		t.Fatalf("list prints notes: %q", out)
+	}
+
+	withStdin(t, "from stdin\nline 2\n\n")
+	if code, _, errs := runCmd(t, path, "note", "1"); code != 0 {
+		t.Fatalf("note stdin: code=%d err=%q", code, errs)
+	}
+	if _, out, _ = runCmd(t, path, "show", "1"); out != "1  [ ] walk dog #home\n    from stdin\n    line 2\n" {
+		t.Fatalf("show after stdin: %q", out)
+	}
+
+	code, out, _ = runCmd(t, path, "note", "1", "--text", "")
+	if code != 0 || out != "cleared the note of task 1\n" {
+		t.Fatalf("clear: code=%d out=%q", code, out)
+	}
+	if _, out, _ = runCmd(t, path, "show", "1"); out != "1  [ ] walk dog #home\n" {
+		t.Fatalf("show after clear: %q", out)
+	}
+}
+
+func TestNoteErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "a")
+	runCmd(t, path, "note", "1", "--text", "keep")
+	before := readFile(t, path)
+
+	for _, tt := range []struct {
+		name  string
+		args  []string
+		stdin string
+		code  int
+	}{
+		{"unknown ID", []string{"note", "9", "--text", "x"}, "", 1},
+		{"too long", []string{"note", "1", "--text", strings.Repeat("a", todo.MaxNoteLen+1)}, "", 1},
+		{"too long on stdin", []string{"note", "1"}, strings.Repeat("a", todo.MaxNoteLen+1), 1},
+		{"far too long on stdin", []string{"note", "1"}, strings.Repeat("a", 3*todo.MaxNoteLen), 1},
+		{"invalid UTF-8", []string{"note", "1", "--text", "a\xffb"}, "", 1},
+		{"invalid UTF-8 on stdin", []string{"note", "1"}, "a\xffb", 1},
+		{"missing ID", []string{"note"}, "", 2},
+		{"missing ID with text", []string{"note", "--text", "x"}, "", 2},
+		{"bad ID", []string{"note", "x", "--text", "y"}, "", 2},
+		{"unknown flag", []string{"note", "1", "--bogus"}, "", 2},
+		{"--text without value", []string{"note", "1", "--text"}, "", 2},
+		{"extra argument", []string{"note", "1", "2"}, "", 2},
+		{"show missing ID", []string{"show"}, "", 2},
+		{"show bad ID", []string{"show", "x"}, "", 2},
+		{"show unknown ID", []string{"show", "9"}, "", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			withStdin(t, tt.stdin)
+			code, out, errs := runCmd(t, path, tt.args...)
+			if code != tt.code || out != "" {
+				t.Fatalf("code=%d out=%q err=%q, want code %d and no output", code, out, errs, tt.code)
+			}
+			if tt.code == 1 && (strings.Count(errs, "todo:") != 1 || strings.Count(errs, "\n") != 1) {
+				t.Errorf("stderr = %q, want one line with todo: once", errs)
+			}
+			if tt.code == 2 && !strings.Contains(errs, "usage:") {
+				t.Errorf("stderr = %q, want the usage", errs)
+			}
+			if got := readFile(t, path); got != before {
+				t.Errorf("file changed:\n%s\nwant\n%s", got, before)
+			}
+		})
+	}
+}
+
+func TestShowPrintsSafeNote(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "todos.json")
+	runCmd(t, path, "add", "a\x1b[31mred")
+	runCmd(t, path, "note", "1", "--text", "x\x1b[2Jy\n\u202eevil\u2066\a\rz")
+	code, out, _ := runCmd(t, path, "show", "1")
+	if code != 0 {
+		t.Fatalf("code=%d", code)
+	}
+	for _, r := range out {
+		if r == '\x1b' || r == '\a' || r == '\r' || r == '\u202e' || r == '\u2066' {
+			t.Errorf("output has %q: %q", r, out)
+		}
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n")[1:] {
+		if !strings.HasPrefix(line, "    ") {
+			t.Errorf("line %q is not indented", line)
+		}
+	}
+}

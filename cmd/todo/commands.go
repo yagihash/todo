@@ -42,6 +42,17 @@ var commands = []command{
 	{name: "move", ids: true, synopsis: "move ID POS", desc: []string{"move a task to line POS of the list (counted from 1)"}},
 	{name: "tag", ids: true, synopsis: "tag ID TAG...", desc: []string{"add tags to a task"}},
 	{name: "untag", ids: true, synopsis: "untag ID TAG...", desc: []string{"remove tags from a task"}},
+	{
+		name:     "note",
+		ids:      true,
+		synopsis: "note ID [--text TEXT]",
+		desc: []string{
+			"set the note of a task to TEXT, or to what is read from",
+			"standard input; an empty TEXT clears it",
+		},
+		flags: []string{"--text"},
+	},
+	{name: "show", ids: true, synopsis: "show ID", desc: []string{"show a task with its note"}},
 	{name: "prio", ids: true, synopsis: "prio ID P", desc: []string{"set the priority of a task to high, normal or low"}},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "completion", synopsis: "completion SHELL", desc: []string{"print the completion script of bash, zsh or fish"}, args: shells},
