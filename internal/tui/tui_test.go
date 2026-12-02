@@ -122,17 +122,17 @@ func withNotes(t *testing.T, notes map[int]string) Model {
 func TestNoteShowHide(t *testing.T) {
 	m := withNotes(t, map[int]string{1: "one\ntwo", 2: "other"})
 	m, _ = press(t, m, enter)
-	want := "> 1  [ ] a\n    one\n    two\n  2  [ ] b\n  3  [ ] c\n\n" + help + "\n"
+	want := "> 1  [ ]   a\n    one\n    two\n  2  [ ]   b\n  3  [ ]   c\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, down, enter) // only one note at a time
-	want = "  1  [ ] a\n> 2  [ ] b\n    other\n  3  [ ] c\n\n" + help + "\n"
+	want = "  1  [ ]   a\n> 2  [ ]   b\n    other\n  3  [ ]   c\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, enter)
-	want = "  1  [ ] a\n> 2  [ ] b\n  3  [ ] c\n\n" + help + "\n"
+	want = "  1  [ ]   a\n> 2  [ ]   b\n  3  [ ]   c\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -156,7 +156,7 @@ func TestNoteSafeAndFit(t *testing.T) {
 			t.Fatalf("View has %q: %q", bad, got)
 		}
 	}
-	want := "> 1  [ ] a\n    a\uFFFD[31…\n    c\uFFFDd\n    あい…\n"
+	want := "> 1  [ ] …\n    a\uFFFD[31…\n    c\uFFFDd\n    あい…\n"
 	if !strings.HasPrefix(got, want) {
 		t.Fatalf("View = %q, want prefix %q", got, want)
 	}
@@ -259,17 +259,17 @@ func TestUnchanged(t *testing.T) {
 
 func TestView(t *testing.T) {
 	m, _ := newModel(t, "buy milk", "walk dog")
-	want := "> 1  [ ] buy milk\n  2  [ ] walk dog\n\n" + help + "\n"
+	want := "> 1  [ ]   buy milk\n  2  [ ]   walk dog\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, space, down)
-	want = "  1  [x] buy milk\n> 2  [ ] walk dog\n\n" + help + "\n"
+	want = "  1  [x]   buy milk\n> 2  [ ]   walk dog\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m.message = "boom"
-	want = "  1  [x] buy milk\n> 2  [ ] walk dog\nboom\n" + help + "\n"
+	want = "  1  [x]   buy milk\n> 2  [ ]   walk dog\nboom\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -432,12 +432,12 @@ func TestInputView(t *testing.T) {
 	m, _ := newModel(t, "buy milk")
 	m, _ = press(t, m, ch('a'))
 	m = typeText(t, m, "日本")
-	want := "> 1  [ ] buy milk\nadd> 日本\n\n" + addHelp + "\n"
+	want := "> 1  [ ]   buy milk\nadd> 日本\n\n" + addHelp + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, backspace, backspace, enter)
-	want = "> 1  [ ] buy milk\nadd> \n" + todo.ErrEmptyText.Error() + "\n" + addHelp + "\n"
+	want = "> 1  [ ]   buy milk\nadd> \n" + todo.ErrEmptyText.Error() + "\n" + addHelp + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -463,7 +463,7 @@ func TestViewSanitizesTasks(t *testing.T) {
 	}
 	got := m.View().Content
 	checkNoControls(t, got)
-	want := "> 1  [ ] a�[31mred�b�c�d��\n"
+	want := "> 1  [ ]   a�[31mred�b�c�d��\n"
 	if !strings.HasPrefix(got, want) {
 		t.Fatalf("View = %q, want prefix %q", got, want)
 	}
@@ -509,7 +509,7 @@ func TestInputDropsControls(t *testing.T) {
 
 func TestViewKeepsNormalText(t *testing.T) {
 	m, _ := newModel(t, "買い物 milk, (2) \"q\" #!?")
-	want := "> 1  [ ] 買い物 milk, (2) \"q\" #!?\n"
+	want := "> 1  [ ]   買い物 milk, (2) \"q\" #!?\n"
 	if got := m.View().Content; !strings.HasPrefix(got, want) {
 		t.Fatalf("View = %q", got)
 	}
@@ -586,7 +586,7 @@ func TestEditDroppedControls(t *testing.T) {
 	if m.message != droppedMessage || string(m.mode.input) != "x[31my" {
 		t.Fatalf("message = %q, input = %q", m.message, string(m.mode.input))
 	}
-	want := "  1  [ ] a\n> 2  [ ] x\uFFFD[31m\uFFFDy\nedit> x[31my\n" + droppedMessage + "\n" + editHelp + "\n"
+	want := "  1  [ ]   a\n> 2  [ ]   x\uFFFD[31m\uFFFDy\nedit> x[31my\n" + droppedMessage + "\n" + editHelp + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -659,12 +659,12 @@ func TestEditOnEmptyList(t *testing.T) {
 func TestEditView(t *testing.T) {
 	m, _ := newModel(t, "buy milk", "買い物")
 	m, _ = press(t, m, down, ch('e'))
-	want := "  1  [ ] buy milk\n> 2  [ ] 買い物\nedit> 買い物\n\n" + editHelp + "\n"
+	want := "  1  [ ]   buy milk\n> 2  [ ]   買い物\nedit> 買い物\n\n" + editHelp + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, backspace, backspace, backspace, enter)
-	want = "  1  [ ] buy milk\n> 2  [ ] 買い物\nedit> \n" + todo.ErrEmptyText.Error() + "\n" + editHelp + "\n"
+	want = "  1  [ ]   buy milk\n> 2  [ ]   買い物\nedit> \n" + todo.ErrEmptyText.Error() + "\n" + editHelp + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -801,12 +801,12 @@ func TestRemoveSaveFailureReloadsFile(t *testing.T) {
 func TestRemoveView(t *testing.T) {
 	m, _ := newModel(t, "buy milk", "買い物")
 	m, _ = press(t, m, down, ch('d'))
-	want := "  1  [ ] buy milk\n> 2  [ ] 買い物\nremove 2 \"買い物\"? y to confirm\n" + removeHelp + "\n"
+	want := "  1  [ ]   buy milk\n> 2  [ ]   買い物\nremove 2 \"買い物\"? y to confirm\n" + removeHelp + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, ch('y'))
-	want = "> 1  [ ] buy milk\n\n" + help + "\n"
+	want = "> 1  [ ]   buy milk\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -825,7 +825,7 @@ func sized(t *testing.T, h int, n int) Model {
 
 func TestScrollTop(t *testing.T) {
 	m := sized(t, 6, 10) // 4 rows: 3 tasks and a marker
-	want := "> 1  [ ] ta\n  2  [ ] tb\n  3  [ ] tc\n↓ 7 more\n\n" + help + "\n"
+	want := "> 1  [ ]   ta\n  2  [ ]   tb\n  3  [ ]   tc\n↓ 7 more\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -834,7 +834,7 @@ func TestScrollTop(t *testing.T) {
 func TestScrollMiddle(t *testing.T) {
 	m := sized(t, 7, 10) // 5 rows: 3 tasks and two markers
 	m, _ = press(t, m, down, down, down, down, down)
-	want := "↑ 3 more\n  4  [ ] td\n  5  [ ] te\n> 6  [ ] tf\n↓ 4 more\n\n" + help + "\n"
+	want := "↑ 3 more\n  4  [ ]   td\n  5  [ ]   te\n> 6  [ ]   tf\n↓ 4 more\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -843,7 +843,7 @@ func TestScrollMiddle(t *testing.T) {
 func TestScrollBottom(t *testing.T) {
 	m := sized(t, 6, 10)
 	m, _ = press(t, m, ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'), ch('j'))
-	want := "↑ 7 more\n  8  [ ] th\n  9  [ ] ti\n> 10  [ ] tj\n\n" + help + "\n"
+	want := "↑ 7 more\n  8  [ ]   th\n  9  [ ]   ti\n> 10  [ ]   tj\n\n" + help + "\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -871,7 +871,7 @@ func TestScrollAddedTaskVisible(t *testing.T) {
 	m = typeText(t, m, "new")
 	m, _ = press(t, m, enter)
 	got := m.View().Content
-	if !strings.Contains(got, "> 11  [ ] new") {
+	if !strings.Contains(got, "> 11  [ ]   new") {
 		t.Fatalf("View = %q", got)
 	}
 }
@@ -898,12 +898,12 @@ func TestScrollTinyHeights(t *testing.T) {
 	}
 	m = sized(t, 3, 3)
 	m, _ = press(t, m, down, down)
-	if got, want := m.View().Content, "> 3  [ ] tc\n\n"+help+"\n"; got != want {
+	if got, want := m.View().Content, "> 3  [ ]   tc\n\n"+help+"\n"; got != want {
 		t.Fatalf("height 3: View = %q, want %q", got, want)
 	}
 	m = sized(t, 4, 3) // two rows: no markers
 	m, _ = press(t, m, down, down)
-	if got, want := m.View().Content, "  2  [ ] tb\n> 3  [ ] tc\n\n"+help+"\n"; got != want {
+	if got, want := m.View().Content, "  2  [ ]   tb\n> 3  [ ]   tc\n\n"+help+"\n"; got != want {
 		t.Fatalf("height 4: View = %q, want %q", got, want)
 	}
 	m = sized(t, 2, 3)
@@ -1110,13 +1110,13 @@ func TestMoveTaskScrolls(t *testing.T) {
 	if m.cursor != 9 || m.list.Tasks()[9].Text != "tg" {
 		t.Fatalf("cursor = %d", m.cursor)
 	}
-	if got := m.View().Content; !strings.Contains(got, "> 7  [ ] tg") {
+	if got := m.View().Content; !strings.Contains(got, "> 7  [ ]   tg") {
 		t.Fatalf("View = %q", got)
 	}
 	for range 9 {
 		m, _ = press(t, m, ch('K'))
 	}
-	if got := m.View().Content; !strings.Contains(got, "> 7  [ ] tg") || m.cursor != 0 {
+	if got := m.View().Content; !strings.Contains(got, "> 7  [ ]   tg") || m.cursor != 0 {
 		t.Fatalf("View = %q", got)
 	}
 }
@@ -1346,18 +1346,18 @@ func checkWidths(t *testing.T, view string, width int) {
 func TestViewWidth20(t *testing.T) {
 	m, _ := newModel(t, "買い物に行ってパンと牛乳を買う", "short")
 	m = withSize(m, 20, 10)
-	want := "> 1  [ ] 買い物に行…\n  2  [ ] short\n\nj/k or up/down: mov…\n"
+	want := "> 1  [ ]   買い物に…\n  2  [ ]   short\n\nj/k or up/down: mov…\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, ch('a'))
 	m = typeText(t, m, "あいうえおかきくけこさしすせそ")
-	want = "> 1  [ ] 買い物に行…\n  2  [ ] short\nadd> あいうえおかき…\n\nenter: add  esc: ca…\n"
+	want = "> 1  [ ]   買い物に…\n  2  [ ]   short\nadd> あいうえおかき…\n\nenter: add  esc: ca…\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
 	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape}, ch('d'))
-	want = "> 1  [ ] 買い物に行…\n  2  [ ] short\nremove 1 \"買い物に…\ny: remove  any othe…\n"
+	want = "> 1  [ ]   買い物に…\n  2  [ ]   short\nremove 1 \"買い物に…\ny: remove  any othe…\n"
 	if got := m.View().Content; got != want {
 		t.Fatalf("View = %q, want %q", got, want)
 	}
@@ -1541,5 +1541,79 @@ func TestModesAndKeys(t *testing.T) {
 				t.Errorf("list: y changed the mode")
 			}
 		}
+	}
+}
+
+func setPriorities(t *testing.T, path string, prios map[int]string) {
+	t.Helper()
+	err := todo.Update(path, func(l *todo.List) error {
+		for id, p := range prios {
+			if _, err := l.SetPriority(id, p); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPriorityMarks(t *testing.T) {
+	m, path := newModel(t, "a", "b", "c")
+	setPriorities(t, path, map[int]string{1: todo.PriorityHigh, 3: todo.PriorityLow})
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.list = l
+	want := "> 1  [ ] ! a\n  2  [ ]   b\n  3  [ ] . c\n\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+}
+
+func TestPriorityMarkWidth10(t *testing.T) {
+	m, path := newModel(t, "あいうえお")
+	setPriorities(t, path, map[int]string{1: todo.PriorityHigh})
+	l, err := todo.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.list = l
+	m = withSize(m, 10, 30)
+	want := "> 1  [ ] …\n\nj/k or up…\n"
+	got := m.View().Content
+	if got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+	m = withSize(m, 14, 30)
+	got = m.View().Content
+	if !strings.HasPrefix(got, "> 1  [ ] ! あ…\n") {
+		t.Fatalf("View = %q", got)
+	}
+	for _, line := range strings.Split(got, "\n") {
+		if w := ansi.StringWidth(line); w > 14 {
+			t.Errorf("line %q is %d columns, width is 14", line, w)
+		}
+	}
+}
+
+func TestPriorityChangedElsewhereShowsAfterReload(t *testing.T) {
+	m, path := newModel(t, "a", "b")
+	if got := m.View().Content; !strings.Contains(got, "  2  [ ]   b\n") {
+		t.Fatalf("View = %q", got)
+	}
+	setPriorities(t, path, map[int]string{2: todo.PriorityHigh})
+	m, _ = press(t, m, space) // saves, then shows the file as it is
+	want := "> 1  [x]   a\n  2  [ ] ! b\n\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
+	}
+	setPriorities(t, path, map[int]string{2: todo.PriorityNormal})
+	m, _ = press(t, m, space)
+	want = "> 1  [ ]   a\n  2  [ ]   b\n\n" + help + "\n"
+	if got := m.View().Content; got != want {
+		t.Fatalf("View = %q, want %q", got, want)
 	}
 }

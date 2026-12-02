@@ -516,7 +516,7 @@ func (m Model) render() string {
 			if t.Done {
 				box = "[x]"
 			}
-			lines = append(lines, m.fit(fmt.Sprintf("%s %d  %s %s", marker, t.ID, box, todo.Safe(t.Text))))
+			lines = append(lines, m.fit(fmt.Sprintf("%s %d  %s %s %s", marker, t.ID, box, priorityMark(t), todo.Safe(t.Text))))
 			note := m.noteLines(t)
 			if rows >= 0 {
 				// Only the first task of the window can have its note cut.
@@ -554,6 +554,18 @@ func (m Model) render() string {
 		tail = tail[len(tail)-m.height:] // too small for everything: keep the last lines
 	}
 	return strings.Join(append(lines, tail...), "\n") + "\n"
+}
+
+// priorityMark returns the one-cell mark of the priority of t: "!" for high,
+// "." for low and " " for normal.
+func priorityMark(t todo.Task) string {
+	switch t.Priority {
+	case todo.PriorityHigh:
+		return "!"
+	case todo.PriorityLow:
+		return "."
+	}
+	return " "
 }
 
 // dropControls returns the runes of s without the characters that
