@@ -78,6 +78,14 @@ func Update(path string, fn func(*List) error) error {
 	if err != nil {
 		return err
 	}
+	var before []byte
+	record := History
+	if record {
+		if before, err = readRaw(target); err != nil {
+			warnHistory(err)
+			record = false
+		}
+	}
 	if err := fn(l); err != nil {
 		return err
 	}
@@ -88,7 +96,23 @@ func Update(path string, fn func(*List) error) error {
 			}
 		}
 	}
-	return l.save(path, target)
+	if err := l.save(path, target); err != nil {
+		return err
+	}
+	if record {
+		after, err := readRaw(target)
+		if err == nil {
+			err = recordHistory(target, before, after)
+		}
+		warnHistory(err)
+	}
+	return nil
+}
+
+func warnHistory(err error) {
+	if err != nil && HistoryWarn != nil {
+		HistoryWarn(fmt.Errorf("history: %w", err))
+	}
 }
 
 // lockFile creates the directory of target and takes the exclusive lock on
