@@ -211,6 +211,11 @@ func checkTasks(path string, tasks []Task) (int, error) {
 		if _, err := storedPriority(t.Priority); t.Priority != "" && err != nil {
 			return 0, fmt.Errorf("%s: task %d: %w: %w", path, t.ID, err, ErrInvalidFile)
 		}
+		if t.Repeat != "" {
+			if _, _, err := parseRepeat(t.Repeat); err != nil {
+				return 0, fmt.Errorf("%s: task %d: %w: %w", path, t.ID, err, ErrInvalidFile)
+			}
+		}
 		if len(t.Note) > MaxNoteLen {
 			return 0, fmt.Errorf("%s: task %d: the note is %d bytes, at most %d: %w: %w", path, t.ID, len(t.Note), MaxNoteLen, ErrNoteTooLong, ErrInvalidFile)
 		}
