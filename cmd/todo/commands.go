@@ -75,6 +75,15 @@ var commands = []command{
 		},
 		flags: []string{"--clear"},
 	},
+	{
+		name:     "stats",
+		synopsis: "stats [--json]",
+		desc: []string{
+			"count the tasks: total, done, open, overdue and per tag;",
+			"--json prints one JSON object instead of a table",
+		},
+		flags: []string{"--json"},
+	},
 	{name: "tui", synopsis: "tui", desc: []string{"browse and tick off tasks in the terminal"}},
 	{name: "completion", synopsis: "completion SHELL", desc: []string{"print the completion script of bash, zsh or fish"}, args: shells},
 	{
