@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -23,6 +24,10 @@ var runTUI = func(l *todo.List, path string) error {
 	_, err := tea.NewProgram(tui.New(l, path)).Run()
 	return err
 }
+
+// now is the clock of due. Tests replace it so that no test depends on the
+// real time.
+var now = time.Now
 
 func main() {
 	os.Exit(start(os.Args[1:], os.Stdout, os.Stderr, todo.DefaultPath))
@@ -68,6 +73,8 @@ func run(args []string, stdout, stderr io.Writer, path string) int {
 		return show(args[1:], stdout, stderr, path)
 	case "prio":
 		return prio(args[1:], stdout, stderr, path)
+	case "due":
+		return due(args[1:], stdout, stderr, path)
 	case "tui":
 		return tuiCmd(args[1:], stderr, path)
 	case "__ids":
@@ -620,7 +627,11 @@ func show(args []string, stdout, stderr io.Writer, path string) int {
 		if t.ID != id {
 			continue
 		}
-		fmt.Fprintln(stdout, formatListLine(t, 0))
+		line := formatListLine(t, 0)
+		if !t.Due.IsZero() {
+			line += " (due " + t.Due.String() + ")"
+		}
+		fmt.Fprintln(stdout, line)
 		if t.Note != "" {
 			for _, line := range strings.Split(t.Note, "\n") {
 				fmt.Fprintln(stdout, "    "+todo.Safe(line))
@@ -629,4 +640,68 @@ func show(args []string, stdout, stderr io.Writer, path string) int {
 		return 0
 	}
 	return fail(stderr, fmt.Errorf("task %d: %w", id, todo.ErrNotFound))
+}
+
+// due sets or clears the due date of a task: due ID DATE or due ID --clear.
+// A missing ID or DATE, an ID that is not a number, both DATE and --clear or
+// an unknown flag is a usage error (exit 2). An invalid DATE or an unknown ID
+// exits with 1 and leaves the file as it was.
+func due(args []string, stdout, stderr io.Writer, path string) int {
+	usageErr := func(err error) int {
+		fmt.Fprintln(stderr, "todo:", todo.Safe(err.Error()))
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	var pos []string
+	clear := false
+	for _, a := range args {
+		switch {
+		case a == "--clear":
+			clear = true
+		case strings.HasPrefix(a, "--"):
+			return usageErr(fmt.Errorf("due: unknown flag %q", a))
+		default:
+			pos = append(pos, a)
+		}
+	}
+	if len(pos) == 0 {
+		return usageErr(fmt.Errorf("due: expected an ID"))
+	}
+	id, err := strconv.Atoi(pos[0])
+	if err != nil {
+		return usageErr(fmt.Errorf("due: invalid ID %q", pos[0]))
+	}
+	if clear && len(pos) > 1 {
+		return usageErr(fmt.Errorf("due: a date and --clear cannot be used together"))
+	}
+	if !clear && len(pos) < 2 {
+		return usageErr(fmt.Errorf("due: expected a date or --clear"))
+	}
+	if len(pos) > 2 {
+		return usageErr(fmt.Errorf("due: unexpected argument %q", pos[2]))
+	}
+	var date todo.Date
+	if !clear {
+		if date, err = todo.ParseDue(pos[1], now()); err != nil {
+			return fail(stderr, fmt.Errorf("due: %w", err))
+		}
+	}
+	var t todo.Task
+	err = todo.Update(path, func(l *todo.List) (err error) {
+		if clear {
+			t, err = l.ClearDue(id)
+		} else {
+			t, err = l.SetDue(id, date)
+		}
+		return err
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if clear {
+		fmt.Fprintf(stdout, "cleared the due date of task %d\n", t.ID)
+	} else {
+		fmt.Fprintf(stdout, "task %d is due %s\n", t.ID, t.Due)
+	}
+	return 0
 }
