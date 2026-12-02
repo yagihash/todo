@@ -194,3 +194,13 @@ still be lost.
 ```sh
 go vet ./... && go test ./...
 ```
+
+### Fuzz tests
+
+`go test ./...` only replays the saved inputs under `testdata/fuzz/`. To search for new inputs by hand:
+
+```sh
+go test -fuzz FuzzName -fuzztime 30s ./path
+```
+
+A nightly workflow (`.github/workflows/fuzz.yml`) does this for every fuzz test. When it fails, it uploads the new inputs as an artifact, to be added under `testdata/fuzz/` as regression inputs.
