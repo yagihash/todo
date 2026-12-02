@@ -195,5 +195,6 @@ line with `\n`.
 - `todotxt`: the [todo.txt](https://github.com/todotxt/todo.txt) convention,
   one line per task: `x ` when done, then `(A)` for high priority or `(C)` for
   low (none for normal), the text, ` +tag` for each tag and ` due:YYYY-MM-DD`
-  when set. Notes are not written. Dates of creation and completion are not
+  when set. Text is passed through `Safe`, so a newline inside it cannot start
+  a second line. Notes are not written. Dates of creation and completion are not
   written, as they are not kept.
