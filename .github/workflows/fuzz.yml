@@ -43,6 +43,7 @@ jobs:
       # Go writes the failing input to testdata/fuzz/<FuzzName>/ of the package. Collect the files that are not in the repository yet.
       - name: Collect new fuzz inputs
         if: failure()
+        shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/fuzz-inputs"
           git ls-files --others --exclude-standard -z -- '*testdata/fuzz/*' |
