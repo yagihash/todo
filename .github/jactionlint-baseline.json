@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": ".github/workflows/auto-merge.yml",
+      "rule": "dangerous-triggers",
+      "fingerprint": "c622585aa2780a74",
+      "context": "5935855348a187bf",
+      "occurrence": 0,
+      "message": "trigger \"pull_request_target\" is dangerous: it runs in the context of the base repository with a write token (id-token) and no secrets, even when the pull request comes from a fork. use \"pull_request\" unless write access is required, and never check out or run code of the pull request"
+    },
+    {
+      "file": ".github/workflows/ci.yml",
+      "rule": "concurrency-limits",
+      "fingerprint": "c41f0955d93b4ce5",
+      "context": "081b2e27040f94d3",
+      "occurrence": 0,
+      "message": "workflow has no \"concurrency:\", so every run of it executes at the same time even when a newer run supersedes the older ones. add a top-level \"concurrency:\" with a \"group:\" and \"cancel-in-progress: true\". use a group per pull request such as \"${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\", so that a new push cancels only the older runs of the same pull request and not the runs of the others"
+    },
+    {
+      "file": ".github/workflows/fuzz.yml",
+      "rule": "pipeline-without-pipefail",
+      "fingerprint": "14e4f779ce512fc6",
+      "context": "dde4ed852f78a8d6",
+      "occurrence": 0,
+      "message": "failure of \"git\" is hidden in the pipeline \"git ls-files --others --exclude-standard -z -- '*testdata/fu...\" because the default shell runs \"bash -e {0}\" without pipefail. add \"set -o pipefail\" before the pipeline or use \"shell: bash\", which runs with pipefail"
+    }
+  ]
+}
